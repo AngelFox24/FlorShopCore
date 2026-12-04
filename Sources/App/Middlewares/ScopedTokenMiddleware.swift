@@ -1,0 +1,3 @@
+import FlorShopAuthClient
+
+typealias ScopedTokenMiddleware = FlorShopAuthClient.ScopedTokenMiddleware

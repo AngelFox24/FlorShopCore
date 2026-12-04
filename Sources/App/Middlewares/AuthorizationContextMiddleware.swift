@@ -1,0 +1,3 @@
+import FlorShopAuthClient
+
+typealias AuthorizationContextMiddleware = FlorShopAuthClient.AuthorizationContextMiddleware

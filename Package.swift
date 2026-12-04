@@ -25,8 +25,6 @@ let package = Package(
         .package(url: "https://github.com/AngelFox24/florshop-auth-client.git", exact: "0.0.8"),
         // 🔵 Extension para Networking
         .package(url: "https://github.com/AngelFox24/florshop-networking.git", exact: "0.0.7"),
-        // 🔵 Extension para Valkey Streams
-        .package(url: "https://github.com/AngelFox24/florshop-valkey.git", exact: "0.0.8"),
         // 🔵 Shared DTOs
         .package(url: "https://github.com/AngelFox24/florshop-dtos.git", exact: "1.0.30")
     ],
@@ -43,7 +41,6 @@ let package = Package(
                 .product(name: "FlorShopDTOs", package: "florshop-dtos"),
                 .product(name: "FlorShopAuthClient", package: "florshop-auth-client"),
                 .product(name: "FlorShopNetworking", package: "florshop-networking"),
-                .product(name: "FlorShopValkey", package: "florshop-valkey"),
                 .product(name: "Valkey", package: "valkey-swift"),
                 .product(name: "VaporValkey", package: "valkey")
             ],

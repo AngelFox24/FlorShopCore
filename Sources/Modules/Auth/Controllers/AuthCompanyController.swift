@@ -1,0 +1,115 @@
+import Vapor
+import Fluent
+import FlorShopDTOs
+import FlorShopNetworking
+
+struct AuthCompanyController: RouteCollection {
+    let authProviderManager: AuthProviderManager
+    let employeeManipulation: EmployeeManipulation
+    let companyManipulation: CompanyManipulation
+    func boot(routes: any RoutesBuilder) throws {
+        let company = routes.grouped("company")
+        company.get(use: getUserCompanies)
+        company.post(use: updateCompany)
+        let register = company.grouped("register")
+        register.post(use: registerCompany)
+        let cic = company.grouped("cic")
+        cic.get(use: getUserCompany)
+    }
+    
+    //MARK: GET: company
+    @Sendable
+    func getUserCompanies(_ req: Request) async throws -> [CompanyResponseDTO] {
+        let payload = try await req.jwt.selfflorshop.verifyBaseToken()
+        let companies: [CompanyResponseDTO] = try await companyManipulation.getEmployeeCompaniesWithInvitations(
+            employeeCic: payload.sub.value,
+            on: req.db
+        )
+        return companies
+    }
+    //MARK: GET: /company/cic?companyCic=3293F1F2-F6D9-4386-8CC9-857448F5618E
+    @Sendable
+    func getUserCompany(_ req: Request) async throws -> CompanyResponseDTO {
+        guard let companyCic = try? req.query.get(String.self, at: "companyCic") else {
+            throw Abort(.badRequest, reason: "Must specify a companyCic id")
+        }
+        guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
+            throw Abort(.unauthorized, reason: "Missing user token")
+        }
+        let _ = try await req.jwt.selfflorshop.verify()
+        let baseToken = try await req.jwt.selfflorshop.verifyBaseToken(baseTokenStr)
+        guard let company = try await Company.getEmployeeCompany(companyCic: companyCic, employeeCic: baseToken.sub.value, on: req.db) else {
+            throw Abort(.notFound, reason: "Company not found")
+        }
+        return try await company.toDTO(employeeCic: baseToken.sub.value, on: req.db)
+    }
+    //MARK: POST: company
+    @Sendable
+    func updateCompany(_ req: Request) async throws -> DefaultResponse {
+        let _ = try await req.jwt.selfflorshop.verify()
+        let scopedToken = try await req.jwt.selfflorshop.verifyScopedToken()
+        let companyDTO = try req.content.decode(CompanyServerDTO.self)
+        guard try await !Company.companyNameExist(name: companyDTO.companyName, on: req.db) else {
+            throw Abort(.badRequest, reason: "Company name already exist")
+        }
+        guard let company = try await Company.findCompany(companyCic: scopedToken.companyCic, on: req.db) else {
+            throw Abort(.badRequest, reason: "Company not found")
+        }
+        company.name = companyDTO.companyName
+        try await company.save(on: req.db)
+        return DefaultResponse()
+    }
+    //MARK: POST: company/register
+    @Sendable
+    func registerCompany(_ req: Request) async throws -> ScopedTokenWithRefreshResponse {
+        let payload = try await req.jwt.selfflorshop.verifyBaseToken()
+        let registerDTO = try req.content.decode(RegisterCompanyRequest.self)
+        //TODO: Validate Payment
+        let employeeSubsidiary = try await req.db.transaction { transaction -> EmployeeSubsidiary in
+            guard let user: Employee = try await Employee.findEmployee(employeeCic: payload.sub.value, on: transaction) else {
+                throw Abort(.badRequest, reason: "User not exist")
+            }
+            guard let userId = user.id else {
+                throw Abort(.internalServerError, reason: "Failed to generate Id for user")
+            }
+            //user want to create a new company
+            let newCompany = try await companyManipulation.saveCompany(
+                companyName: registerDTO.company.companyName,
+                ownerId: userId,
+                ruc: registerDTO.company.ruc,
+                on: transaction
+            )
+            guard let companyId = newCompany.id else {
+                throw Abort(.internalServerError, reason: "Failed to generate id for new company")
+            }
+            let newSubsidiary = try await companyManipulation.saveSubsidiary(
+                name: registerDTO.subsidiary.name,
+                companyId: companyId,
+                isActive: true,
+                imageUrl: registerDTO.subsidiary.imageUrl,
+                on: transaction
+            )
+            guard let subsidiaryId = newSubsidiary.id else {
+                throw Abort(.internalServerError, reason: "Failed to generate id for new subsidiary")
+            }
+            let employeeSubsidiary = try await companyManipulation.assignEmployeeToSubsidiary(
+                employeeId: userId,
+                subsidiaryId: subsidiaryId,
+                roleCic: nil,
+                on: transaction
+            )
+            return employeeSubsidiary
+        }
+        let subsidiary = try await employeeSubsidiary.$subsidiary.get(on: req.db)
+        let tokenString = try await TokenService.generateScopedToken(employeeSubsidiary: employeeSubsidiary, req: req)
+        let refreshScopedToken = try await TokenService.getRefreshScopedToken(employeeSubsidiary: employeeSubsidiary, req: req)
+        return ScopedTokenWithRefreshResponse(
+            scopedToken: tokenString,
+            refreshScopedToken: refreshScopedToken,
+            subsidiaryCic: subsidiary.subsidiaryCic,
+            subsidiaryName: subsidiary.name
+        )
+    }
+    
+
+}
