@@ -1,4 +1,5 @@
 import Vapor
+import Foundation
 import Fluent
 import FlorShopDTOs
 import FlorShopAuthClient
@@ -6,31 +7,67 @@ import FlorShopNetworking
 
 struct EmployeeController: RouteCollection {
     func boot(routes: any RoutesBuilder) throws {
-        let employees = routes.grouped("employees")
-        employees.post(use: self.save)
-        let isComplete = employees.grouped("isComplete")
-        isComplete.get(use: self.isProfileComplete)
+        let scopedEmployeeRoutes = routes
+            .grouped(ScopedTokenMiddleware())
+            .grouped(AuthorizationContextMiddleware { request, payload in
+                try await AuthorizationController.authorizationContext(
+                    employeeCic: payload.sub.value,
+                    subsidiaryCic: payload.subsidiaryCic,
+                    on: request.db
+                )
+            })
+
+        scopedEmployeeRoutes.grouped("employees").post(use: self.save)
+        routes.grouped("employees").grouped("complete").post(use: self.completeProfile)
     }
-    //MARK: GET: /employees/isComplete
+
+    //MARK: POST: /employees/complete
     @Sendable
-    func isProfileComplete(req: Request) async throws -> CompleteRegistrationResponse {
-        guard let payload = req.scopedTokenPayload else {
-            throw Abort(.unauthorized, reason: "No se encontró el scoped token validado")
+    func completeProfile(req: Request) async throws -> BaseTokenResponse {
+        let form = try req.content.decode(CompleteProfileRequest.self)
+        let firstName = form.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lastName = form.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+        //TODO: agregar validacion para aceptar invitacion
+        guard !firstName.isEmpty, !lastName.isEmpty else {
+            throw Abort(.badRequest, reason: "El nombre y apellido son obligatorios")
         }
-        print("[isProfileComplete] payload: \(payload)")
-        let isRegistered: Bool
-        let message: String
-        if let _ = try await EmployeeSubsidiary.findEmployeeSubsidiary(employeeCic: payload.sub.value, subsidiaryCic: payload.subsidiaryCic, on: req.db) {
-            isRegistered = true
-            message = "Employee is already registered"
-        } else {
-            isRegistered = false
-            message = "Employee is not registered"
+
+        let baseToken = try await req.db.transaction { transaction async throws -> String in
+            let authorizationCode = try await AuthorizationCode.useForRegistration(
+                exchangeCode: form.exchangeCode,
+                on: transaction
+            )
+
+            let existingIdentity = try await EmployeeIdentity.query(on: transaction)
+                .filter(\.$provider == authorizationCode.provider)
+                .filter(\.$providerId == authorizationCode.providerId)
+                .first()
+            guard existingIdentity == nil else {
+                throw Abort(.conflict, reason: "Esta identidad ya está asociada a un empleado")
+            }
+
+            let employee = Employee(
+                employeeCic: UUID().uuidString,
+                name: firstName,
+                lastName: lastName,
+                phoneNumber: form.phoneNumber,
+                imageUrl: authorizationCode.picture
+            )
+            try await employee.save(on: transaction)
+
+            let identity = EmployeeIdentity(
+                employeeId: try employee.requireID(),
+                provider: authorizationCode.provider,
+                providerId: authorizationCode.providerId,
+                email: authorizationCode.email
+            )
+            try await identity.save(on: transaction)
+            try await authorizationCode.delete(on: transaction)
+
+            return try await TokenService.generateBaseToken(for: employee, req: req)
         }
-        return CompleteRegistrationResponse(
-            isRegistered: isRegistered,
-            message: message
-        )
+
+        return BaseTokenResponse(baseToken: baseToken)
     }
     //MARK: POST /employee
     @Sendable
@@ -130,3 +167,10 @@ struct EmployeeController: RouteCollection {
         }
     }
 }
+private struct CompleteProfileRequest: Content {
+    let exchangeCode: String
+    let firstName: String
+    let lastName: String
+    let phoneNumber: String?
+}
+

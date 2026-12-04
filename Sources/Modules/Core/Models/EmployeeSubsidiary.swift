@@ -32,6 +32,7 @@ extension EmployeeSubsidiary {
             .join(Subsidiary.self, on: \Subsidiary.$company.$id == \Company.$id)
             .join(EmployeeSubsidiary.self, on: \EmployeeSubsidiary.$subsidiary.$id == \Subsidiary.$id)
             .join(Employee.self, on: \Employee.$id == \EmployeeSubsidiary.$employee.$id)
+            .with(\.$owner)
             .all()
     }
     static func findEmployeeSubsidiary(employeeCic: String, subsidiaryCic: String, on db: any Database) async throws -> EmployeeSubsidiary? {
@@ -67,6 +68,7 @@ extension EmployeeSubsidiary {
             .filter(Subsidiary.self, \.$subsidiaryCic == subsidiaryCic)
             .with(\.$employee)
             .with(\.$subsidiary)
+            .with(\.$role)
             .first()
     }
 }

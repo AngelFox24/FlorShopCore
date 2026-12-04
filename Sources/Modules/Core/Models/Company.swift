@@ -107,9 +107,12 @@ extension Company {
 extension Company {
     func toDTO(employeeCic: String, on db: any Database) async throws -> CompanyResponseDTO {
         let subscription: Subscription? = try await Subscription.query(on: db)
-            .join(Subscription.self, on: \Subscription.$company.$id == \Company.$id)
+            .join(Company.self, on: \Subscription.$company.$id == \Company.$id)
+            .filter(Company.self, \.$companyCic == companyCic)
             .filter(Subscription.self, \.$status == .active)
+            .with(\.$plan)
             .first()
+        try await self.$owner.load(on: db)
         return CompanyResponseDTO(
             company_cic: self.companyCic,
             name: self.name,

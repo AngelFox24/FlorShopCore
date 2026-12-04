@@ -50,7 +50,7 @@ extension Subscription {
         SuscriptionClientDTO(
             suscriptionCic: self.subscriptionCic,
             suscriptionExpireAt: self.endAt,
-            planName: self.plan.name,
+            planName: self.plan.name,//
             planPrice: Money(self.plan.price)
         )
     }

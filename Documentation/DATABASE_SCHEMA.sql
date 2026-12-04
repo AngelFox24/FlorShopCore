@@ -115,8 +115,16 @@ CREATE TABLE invitations (
 CREATE TABLE authorization_codes (
     id UUID PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,
-    base_token TEXT NOT NULL,
+    exchange_code TEXT NOT NULL UNIQUE,
+    email VARCHAR(320) NOT NULL,
+    provider VARCHAR(50) NOT NULL,
+    provider_id VARCHAR(255) NOT NULL,
+    name VARCHAR(150),
+    picture TEXT,
     expired_at TIMESTAMPTZ NOT NULL,
+    exchange_expired_at TIMESTAMPTZ NOT NULL,
+    is_exchanged BOOLEAN NOT NULL DEFAULT false,
+    is_used_for_registration BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ
 );

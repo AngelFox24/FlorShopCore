@@ -14,6 +14,7 @@ func routes(_ app: Application) async throws {
         authProviderManager: authProviderManager,
         employeeManipulation: employeeManipulation
     ))
+    try app.register(collection: EmployeeController())
     try app.register(collection: AuthorizationController())
     try app.register(collection: RoleController())
     try app.register(collection: AuthCompanyController(
@@ -41,7 +42,6 @@ func routes(_ app: Application) async throws {
     try scopedRoutes.register(collection: SubsidiaryController())
     try scopedRoutes.register(collection: ProductController())
     try scopedRoutes.register(collection: CustomerContoller())
-    try scopedRoutes.register(collection: EmployeeController())
     try scopedRoutes.register(collection: SaleController())
 
     let billingAuthProvider = BillingAuthProvider()

@@ -6,8 +6,9 @@ import Vapor
 public func configure(_ app: Application) async throws {
     app.http.server.configuration.hostname = app.getHostname()
     app.http.server.configuration.port = app.getPort()
-    app.routes.defaultMaxBodySize = "10mb"
     app.configLogger()
+    try await app.setSignature()
+    app.setVendorVerficationIdentifiers()
     app.setJsonDecoder()
     app.databases.use(try app.getFactory(), as: app.getDatabaseID())
     await app.configNetworkLog()

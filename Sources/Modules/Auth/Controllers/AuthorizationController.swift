@@ -3,6 +3,7 @@ import Fluent
 import FlorShopDTOs
 
 extension AuthorizationResponse: @retroactive Content {}
+extension ExchangeCodeResponse: @retroactive Content {}
 
 struct AuthorizationController: RouteCollection {
     func boot(routes: any RoutesBuilder) throws {

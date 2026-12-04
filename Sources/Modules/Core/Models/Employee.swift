@@ -13,9 +13,9 @@ final class Employee: Model, @unchecked Sendable {
     @Timestamp(key: "created_at", on: .create) var createdAt: Date?
     @Timestamp(key: "updated_at", on: .update) var updatedAt: Date?
     @Children(for: \.$employee) var identities: [EmployeeIdentity]
-    
+
     init() {}
-    
+
     init(
         employeeCic: String,
         name: String,
@@ -31,7 +31,7 @@ final class Employee: Model, @unchecked Sendable {
     }
 }
 
-extension Employee{
+extension Employee {
     static func findEmployee(employeeCic: String, on db: any Database) async throws -> Employee? {
         try await query(on: db).filter(\.$employeeCic == employeeCic).first()
     }

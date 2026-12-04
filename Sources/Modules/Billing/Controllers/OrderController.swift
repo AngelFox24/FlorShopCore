@@ -51,11 +51,7 @@ struct OrderController: RouteCollection {
     @Sendable
     func createFounderSuscription(_ req: Request) async throws -> DefaultResponse {
         let _ = try await req.jwt.selfflorshop.verify()//Internal Token
-        guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
-            throw Abort(.unauthorized, reason: "Missing user token")
-        }
-        print("[OrderController] BaseToken: \(baseTokenStr)")
-        let baseToken: BaseTokenPayload = try await req.jwt.florshop.verifyBaseToken(baseTokenStr)
+        let baseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken()//BaseToken Token
         let dto = try req.content.decode(CreateOrderRequest.self)
         try authorizeBilling(request: req, companyCic: dto.companyCic)
         let response: UUID? = try await req.db.transaction { tx -> UUID? in
@@ -83,7 +79,7 @@ struct OrderController: RouteCollection {
                 suscriptionEventId = currentSusId
             case .new:
                 //TODO: Usar internal token + userCic
-                let employeeCompanies = try await self.authProvider.getCompanies(baseToken: baseTokenStr, on: req)
+                let employeeCompanies = try await self.authProvider.getCompanies(employeeCic: baseTokenPayload.sub.value, db: tx)
                 if let founderSuscription = try await Subscription.getFounderSubscription(employeeCompanies: employeeCompanies, on: tx) {
                     throw Abort(.internalServerError, reason: "User already has a founder suscription in another company")
                 }

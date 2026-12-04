@@ -5,7 +5,6 @@ import FlorShopDTOs
 struct AuthController: RouteCollection {
     let authProviderManager: AuthProviderManager
     let employeeManipulation: EmployeeManipulation
-    let florShopWebRedirection: String = AppConfig.florShopWebBaseURL + "/auth/complete"
     func boot(routes: any RoutesBuilder) throws {
         let auth = routes.grouped("auth")
         auth.get(use: getKeys)
@@ -138,56 +137,55 @@ struct AuthController: RouteCollection {
     //MARK: GET: auth/google/callback
     @Sendable
     func googleCallback(req: Request) async throws -> Response {
-        let code = try req.query.get(String.self, at: "code")
-        // Intercambiar code por token de Google
-        let googleToken = try await exchangeCodeForToken(code: code, req: req)
-        // Buscar/crear usuario y generar baseToken
-        let employeeIdentityDTO: EmployeeIdentityDTO = try await authProviderManager.verifyToken(token: googleToken.id_token, using: .google, on: req)
-        try await employeeManipulation.asociateInvitationIfExist(provider: .google, employeeIdentityDTO: employeeIdentityDTO, on: req.db)
-        let _ = try await employeeManipulation.asociateEmployee(//asocia si existe
-            provider: .google,
-            employeeIdentityDTO: employeeIdentityDTO,
-            on: req.db
+        let googleAuthorizationCode = try req.query.get(String.self, at: "code")
+        let googleToken = try await exchangeCodeForToken(code: googleAuthorizationCode, req: req)
+        let identity = try await authProviderManager.verifyToken(
+            token: googleToken.id_token,
+            using: .google,
+            on: req
         )
-        let newEmployee: Employee
-        if let employee = try await Employee.findEmployee(
-            email: employeeIdentityDTO.email,
+        let now = Date()
+        let authorizationCode = AuthorizationCode(
+            code: Self.generateOpaqueCode(),
+            exchangeCode: Self.generateOpaqueCode(),
+            email: identity.email,
             provider: .google,
-            on: req.db
-        ) {
-//            newEmployee = employee
-        } else {//Creamos un nuevo usuario
-//            newEmployee = try await self.employeeManipulation.saveEmployee(provider: .google, employeeIdentityDTO: employeeIdentityDTO, on: req.db)
+            providerId: identity.providerId,
+            name: identity.name,
+            picture: identity.picture,
+            expiredAt: now.addingTimeInterval(60),
+            exchangeExpiredAt: now.addingTimeInterval(15 * 60)
+        )
+        try await authorizationCode.save(on: req.db)
+        var components = URLComponents(string: AppConfig.florShopWebBaseURL + "/auth/complete")
+        components?.queryItems = [
+            URLQueryItem(name: "code", value: authorizationCode.code)
+        ]
+        guard let redirectURL = components?.url else {
+            throw Abort(.internalServerError, reason: "Could not build registration redirect URL")
         }
-//        let tokenString = try await TokenService.generateBaseToken(for: newEmployee, timeInterval: 86400, req: req)//1 dia de base token
-//        let randomData = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
-//        let base64URL = randomData.base64EncodedString()
-//            .replacingOccurrences(of: "+", with: "-")
-//            .replacingOccurrences(of: "/", with: "_")
-//            .replacingOccurrences(of: "=", with: "")
-//
-//        let newAuthCode = AuthorizationCode(
-//            code: base64URL,
-//            baseToken: tokenString,
-//            expiredAt: Date().addingTimeInterval(60)
-//        )
-//        try await newAuthCode.save(on: req.db)
-//        let redirectionWithCode = "\(florShopWebRedirection)?code=\(newAuthCode.code)"
-//        let redirect = URI(string: redirectionWithCode)
-//        let response = req.redirect(to: redirect.string)
-//        response.headers.cacheControl = .init(noStore: true)
-//        response.headers.add(name: .pragma, value: "no-cache")
-        return Response()
+        let response = req.redirect(to: redirectURL.absoluteString)
+        response.headers.cacheControl = .init(noStore: true)
+        response.headers.add(name: .pragma, value: "no-cache")
+        return response
+
     }
     //MARK: POST: auth/exchange
     @Sendable
-    func exchangeAuthCodeForToken(req: Request) async throws -> BaseTokenResponse {
-        if let payload = try? await req.jwt.selfflorshop.verify() {
-            print("[AuthController] Payload: \(payload)")
-        }
+    func exchangeAuthCodeForToken(req: Request) async throws -> ExchangeCodeResponse {
         let codeExchangeReq = try req.content.decode(CodeExchangeRequest.self)
-        let baseToken = try await AuthorizationCode.use(code: codeExchangeReq.code, on: req.db)
-        return BaseTokenResponse(baseToken: baseToken)
+        guard let authorizationCode = try await AuthorizationCode.find(code: codeExchangeReq.code, on: req.db) else {
+            throw Abort(.notFound, reason: "This code not found")
+        }
+        let exchangeCode = try await AuthorizationCode.exchange(code: codeExchangeReq.code, on: req.db)
+        let baseToken: String?
+        if let employee = try await Employee.findEmployee(email: authorizationCode.email, provider: authorizationCode.provider, on: req.db) {
+            baseToken = try await TokenService.generateBaseToken(for: employee, req: req)
+            try await authorizationCode.delete(on: req.db)
+        } else {
+            baseToken = nil
+        }
+        return ExchangeCodeResponse(exchangeCode: exchangeCode, baseToken: baseToken)
     }
     //MARK: Post: auth/service-token
     @Sendable
@@ -201,7 +199,7 @@ struct AuthController: RouteCollection {
         let token = try await TokenService.generateInternalServiceToken(for: service, req: req)
         return token
     }
-    //MARK: POST: auth/complete-info
+    //MARK: POST: /auth/complete-info
     @Sendable
     func postAdditionalInfo(req: Request) async throws -> DefaultResponse {
         let payload = try await req.jwt.selfflorshop.verifyBaseToken()
@@ -217,6 +215,14 @@ struct AuthController: RouteCollection {
         try await employee.save(on: req.db)
         return DefaultResponse()
     }
+    private static func generateOpaqueCode() -> String {
+        let randomData = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+        return randomData.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
     private func exchangeCodeForToken(code: String, req: Request) async throws -> GoogleToken {
         guard
             let clientID = Environment.get(EnvironmentVariables.googleClientId.rawValue),
@@ -243,3 +249,4 @@ struct GoogleToken: Content {
     let id_token: String
     let expires_in: Int?
 }
+

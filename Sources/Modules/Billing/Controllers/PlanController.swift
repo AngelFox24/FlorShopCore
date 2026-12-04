@@ -76,14 +76,11 @@ struct PlanController: RouteCollection {
         }
         //JWT
         let _ = try await req.jwt.florshop.verify()
-        guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
-            throw Abort(.unauthorized, reason: "Missing user token")
-        }
-        let _ = try await req.jwt.florshop.verifyBaseToken(baseTokenStr)
+        let baseTokenPayload = try await req.jwt.florshop.verifyBaseToken()
         //LOGIC
         // 1. Obtain all companies of the user (needed for founder-plan cross‑company check)
         //TODO: Usar internal token + userCic
-        let userCompanies = try await self.authProvider.getCompanies(baseToken: baseTokenStr, on: req)
+        let userCompanies = try await self.authProvider.getCompanies(employeeCic: baseTokenPayload.sub.value, db: req.db)
         
         // 2. Fetch the current active subscription for this company (if any) including its plan
         let subscription = try await Subscription.firstCurrent(companyCic: companyCic, on: req.db)
@@ -251,13 +248,9 @@ struct PlanController: RouteCollection {
     @Sendable
     func getCompaniesWithPlan(_ req: Request) async throws -> [CompanyResponseDTO] {
         let _ = try await req.jwt.florshop.verify()
-        guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
-            throw Abort(.unauthorized, reason: "Missing user token")
-        }
-        print("[OrderController] BaseToken: \(baseTokenStr)")
-        let _: BaseTokenPayload = try await req.jwt.florshop.verifyBaseToken()
+        let baseTokenPayload = try await req.jwt.florshop.verifyBaseToken()
         //TODO: Usar internal token + userCic
-        let companies: [CompanyResponseDTO] = try await self.authProvider.getCompanies(baseToken: baseTokenStr, on: req)
+        let companies: [CompanyResponseDTO] = try await self.authProvider.getCompanies(employeeCic: baseTokenPayload.sub.value, db: req.db)
         var companiesWithSuscription: [CompanyResponseDTO] = []
         companiesWithSuscription.reserveCapacity(companies.count)
         for company in companies {
