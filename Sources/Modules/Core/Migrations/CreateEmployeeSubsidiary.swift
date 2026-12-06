@@ -2,7 +2,8 @@ import Fluent
 
 struct CreateEmployeeSubsidiary: AsyncMigration {
     func prepare(on database: any Database) async throws {
-        try await database.schema(EmployeeSubsidiary.schema).id()
+        try await database.schema(EmployeeSubsidiary.schema)
+            .id()
             .field("employee_id", .uuid, .required, .references(Employee.schema, "id", onDelete: .cascade))
             .field("subsidiary_id", .uuid, .required, .references(Subsidiary.schema, "id", onDelete: .cascade))
             .field("role_id", .uuid, .required)

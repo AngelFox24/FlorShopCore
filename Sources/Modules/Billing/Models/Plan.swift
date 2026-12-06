@@ -73,6 +73,7 @@ extension Plan {
     static func getPlan(planCic: String, on db: any Database) async throws -> Plan? {
         return try await Plan.query(on: db)
             .filter(Plan.self, \.$planCic == planCic)
+            .with(\.$features)
             .first()
     }
     static func getActivePlan(planCic: String, on db: any Database) async throws -> Plan? {

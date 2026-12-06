@@ -43,6 +43,7 @@ extension RefreshToken {
             .filter(\.$token == token)
             .join(EmployeeSubsidiary.self, on: \EmployeeSubsidiary.$id == \RefreshToken.$employeeSubsidiary.$id)
             .filter(EmployeeSubsidiary.self, \.$isActive == true)
+            .with(\.$employeeSubsidiary)
             .first()
     }
 }
