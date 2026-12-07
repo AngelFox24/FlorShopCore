@@ -29,6 +29,7 @@ final class Customer: Model, @unchecked Sendable {
     
     init(
         customerCic: String,
+        isActive: Bool,
         name: String,
         lastName: String?,
         totalDebt: Int,

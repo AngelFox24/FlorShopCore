@@ -73,6 +73,7 @@ struct CustomerContoller: RouteCollection {
                 }
                 let customerNew = Customer(
                     customerCic: UUID().uuidString,
+                    isActive: customerDTO.isActive,
                     name: customerDTO.name,
                     lastName: customerDTO.lastName,
                     totalDebt: 0,
