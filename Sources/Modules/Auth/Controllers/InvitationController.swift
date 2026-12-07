@@ -17,16 +17,18 @@ struct InvitationController: RouteCollection {
         guard let employee = try await Employee.findEmployee(employeeCic: scopedToken.sub.value, on: req.db) else {
             throw Abort(.badRequest, reason: "Employee not found")
         }
-        guard let subsidiary = try await Subsidiary.findSubsidiary(subsidiaryCic: scopedToken.subsidiaryCic, on: req.db),
-              let subsidiaryId = subsidiary.id else {
+        guard let subsidiary = try await Subsidiary.findSubsidiary(subsidiaryCic: scopedToken.subsidiaryCic, on: req.db) else {
             throw Abort(.badRequest, reason: "subsidiary not found")
         }
         let invitationRequest = try req.content.decode(InvitationRequest.self)
         guard let role = try await Role.query(on: req.db)
             .filter(\.$roleCic == invitationRequest.roleCic)
-            .filter(\.$subsidiary.$id == subsidiaryId)
+            .filter(\.$subsidiary.$id == subsidiary.requireID())
             .first() else {
             throw Abort(.badRequest, reason: "role not found for subsidiary")
+        }
+        guard role.roleName != "owner" else {
+            throw Abort(.badRequest, reason: "Owner role can't be assigned")
         }
         try await validateEmployeeLimit(
             companyCic: scopedToken.companyCic,
@@ -41,7 +43,7 @@ struct InvitationController: RouteCollection {
         let newInvitation = Invitation(
             invitedByEmployeeId: try employee.requireID(),
             invitedEmployeeId: invitedEmployee.employee.id,//si el usuario invitado si tiene registro se le asigna
-            subsidiaryId: subsidiaryId,
+            subsidiaryId: try subsidiary.requireID(),
             roleId: try role.requireID(),
             email: invitationRequest.email,
             status: .pending,
