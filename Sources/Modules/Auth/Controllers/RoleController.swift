@@ -2,7 +2,7 @@ import Vapor
 import Fluent
 import FlorShopDTOs
 
-extension RoleResponse: @retroactive Content {}
+extension RoleClientDTO: @retroactive Content {}
 
 struct RoleController: RouteCollection {
     func boot(routes: any RoutesBuilder) throws {
@@ -10,9 +10,9 @@ struct RoleController: RouteCollection {
     }
 
     @Sendable
-    func save(_ req: Request) async throws -> RoleResponse {
+    func save(_ req: Request) async throws -> DefaultResponse {
         let scopedToken = try await req.jwt.selfflorshop.verifyScopedToken()
-        let request = try req.content.decode(CreateRoleRequest.self)
+        let request = try req.content.decode(RoleServerDTO.self)
 
         guard let userSubsidiary = try await EmployeeSubsidiary.getSubsidiaryWhereEmployeeWorks(
             employeeCic: scopedToken.sub.value,
@@ -96,12 +96,6 @@ struct RoleController: RouteCollection {
             ).save(on: req.db)
         }
 
-        return RoleResponse(
-            roleCic: role.roleCic,
-            roleName: role.roleName,
-            isSystemRole: role.isSystemRole,
-            isActive: role.isActive,
-            permissions: selectedPermissions.map(\.key)
-        )
+        return DefaultResponse()
     }
 }

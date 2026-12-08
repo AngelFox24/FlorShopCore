@@ -23,3 +23,19 @@ final class Permission: Model, @unchecked Sendable {
         self.key = key
     }
 }
+
+extension Permission {
+    func toClientDTO() -> PermissionClientDTO {
+        PermissionClientDTO(
+            permissionCic: permissionCic,
+            name: name,
+            key: key
+        )
+    }
+}
+
+extension Array where Element == Permission {
+    func mapToListDTO() -> [PermissionClientDTO] {
+        return self.compactMap({$0.toClientDTO()})
+    }
+}
