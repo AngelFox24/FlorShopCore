@@ -35,10 +35,12 @@ extension Company {
     static func findCompany(companyCic: String, on db: any Database) async throws -> Company? {
         try await query(on: db).filter(\.$companyCic == companyCic).first()
     }
-    //Only if user is owner
-    static func getEmployeeCompany(companyCic: String, employeeCic: String, on db: any Database) async throws -> Company? {
+    
+    static func getCompany(companyCic: String, employeeCic: String, on db: any Database) async throws -> Company? {
         try await Company.query(on: db)
-            .join(Employee.self, on: \Employee.$id == \Company.$owner.$id)
+            .join(Subsidiary.self, on: \Subsidiary.$company.$id == \Company.$id)
+            .join(EmployeeSubsidiary.self, on: \EmployeeSubsidiary.$subsidiary.$id == \Subsidiary.$id)
+            .join(Employee.self, on: \Employee.$id == \EmployeeSubsidiary.$employee.$id)
             .filter(Company.self, \.$companyCic == companyCic)
             .filter(Employee.self, \.$employeeCic == employeeCic)
             .with(\.$owner)

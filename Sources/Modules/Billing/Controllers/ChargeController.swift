@@ -81,7 +81,9 @@ struct ChargeController: RouteCollection {
             guard let paymentDB = try await Payment.find(culqiOrder: dto.orderId, on: tx) else {
                 throw Abort(.internalServerError, reason: "Culqi order not found")
             }
-            try await paymentDB.$company.load(on: req.db)
+            try await paymentDB.$company.load(on: tx)
+            try await paymentDB.$payerEmployee.load(on: tx)
+            try await paymentDB.$plan.load(on: tx)
             //Small validation
             try self.validateConsistency(payment: paymentDB, orderResponse: orderResponse)
             guard let scopedPayload = req.scopedTokenPayload,
@@ -97,7 +99,7 @@ struct ChargeController: RouteCollection {
                 currency_code: paymentDB.plan.currency.rawValue,
                 email: userIdentity.email,
                 source_id: dto.tokenId,
-                capture: nil,
+                capture: nil,//TODO: Verificar si cobramos de inmediato o solo retenemos para confirmar despues
                 description: paymentDB.plan.description,
                 installments: nil,
                 metadata: metadata,

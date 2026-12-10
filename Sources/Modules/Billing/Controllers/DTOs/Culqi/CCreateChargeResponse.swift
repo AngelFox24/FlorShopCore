@@ -16,7 +16,7 @@ struct CCreateChargeResponse: Sendable, Codable {
     let antifraudDetails: AntifraudDetails
     let dispute: Bool
     let capture: Bool?
-    let captureDate: Int64
+    let captureDate: Int64?
     let referenceCode: String
     let authorizationCode: String
     let duplicated: Bool

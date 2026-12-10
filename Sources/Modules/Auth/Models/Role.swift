@@ -1,5 +1,6 @@
 import Fluent
 import Foundation
+import FlorShopDTOs
 
 final class Role: Model, @unchecked Sendable {
     static let schema = "roles"
@@ -26,6 +27,18 @@ final class Role: Model, @unchecked Sendable {
         self.roleName = roleName
         self.isSystemRole = isSystemRole
         self.isActive = isActive
+    }
+}
+
+extension Role {
+    func toDTO(permissions: [PermissionClientDTO]) -> RoleClientDTO {
+        RoleClientDTO(
+            roleCic: roleCic,
+            roleName: roleName,
+            isSystemRole: isSystemRole,
+            isActive: isActive,
+            permissions: permissions
+        )
     }
 }
 

@@ -12,8 +12,6 @@ struct PlanController: RouteCollection {
         plans.post(use: createPlans)
         let features = plans.grouped("features")
         features.post(use: addPlanFeatures)
-        let companies = plans.grouped("companies")
-        companies.get(use: getCompaniesWithPlan)
         let company = plans.grouped("company")
         company.get(use: getCompanyWithPlan)
         let planCic = plans.grouped("cic")
@@ -80,7 +78,7 @@ struct PlanController: RouteCollection {
         //LOGIC
         // 1. Obtain all companies of the user (needed for founder-plan cross‑company check)
         //TODO: Usar internal token + userCic
-        let userCompanies = try await self.authProvider.getCompanies(employeeCic: baseTokenPayload.sub.value, db: req.db)
+        let userOwnedCompanies = try await Company.companiesOwnedBy(employeeCic: baseTokenPayload.sub.value, on: req.db)
         
         // 2. Fetch the current active subscription for this company (if any) including its plan
         let subscription = try await Subscription.firstCurrent(companyCic: companyCic, on: req.db)
@@ -121,7 +119,7 @@ struct PlanController: RouteCollection {
                     let slotsOk = try await hasFounderSlotsAvailable(plan: plan, on: req.db)
                     let noOtherFounder = try await !Subscription.userHasFounderElsewhere(
                         excluding: companyCic,
-                        companies: userCompanies,
+                        companies: userOwnedCompanies,
                         on: req.db
                     )
                     if slotsOk && noOtherFounder {
@@ -244,37 +242,6 @@ struct PlanController: RouteCollection {
         return DefaultResponse()
     }
     
-    //MARK: GET: /plans/companies
-    @Sendable
-    func getCompaniesWithPlan(_ req: Request) async throws -> [CompanyResponseDTO] {
-        let _ = try await req.jwt.florshop.verify()
-        let baseTokenPayload = try await req.jwt.florshop.verifyBaseToken()
-        //TODO: Usar internal token + userCic
-        let companies: [CompanyResponseDTO] = try await self.authProvider.getCompanies(employeeCic: baseTokenPayload.sub.value, db: req.db)
-        var companiesWithSuscription: [CompanyResponseDTO] = []
-        companiesWithSuscription.reserveCapacity(companies.count)
-        for company in companies {
-            guard let subscription = try await Subscription.firstCurrent(companyCic: company.company_cic, on: req.db) else {
-                companiesWithSuscription.append(company)
-                continue
-            }
-            let suscriptionInfo = SuscriptionClientDTO(
-                suscriptionCic: subscription.subscriptionCic,
-                suscriptionExpireAt: subscription.endAt,
-                planName: subscription.plan.name,
-                planPrice: Money(subscription.plan.price)
-            )
-            let newCompany = CompanyResponseDTO(
-                company_cic: company.company_cic,
-                name: company.name,
-                is_company_owner: company.is_company_owner,
-                suscription: suscriptionInfo
-            )
-            companiesWithSuscription.append(newCompany)
-        }
-        return companiesWithSuscription
-    }
-    
     //MARK: GET: /plans/company?companyCic=3293F1F2-F6D9-4386-8CC9-857448F5618E
     @Sendable
     func getCompanyWithPlan(_ req: Request) async throws -> CompanyResponseDTO {
@@ -284,8 +251,8 @@ struct PlanController: RouteCollection {
         guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
             throw Abort(.unauthorized, reason: "Missing user token")
         }
-        let _ = try await req.jwt.florshop.verify()
-        let _: BaseTokenPayload = try await req.jwt.florshop.verifyBaseToken()
+        let _ = try await req.jwt.selfflorshop.verify()
+        let _: BaseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken()
         //TODO: Usar internal token + userCic
         let company: CompanyResponseDTO = try await self.authProvider.getCompany(companyCic: companyCic, baseToken: baseTokenStr, on: req)
         guard let subscription = try await Subscription.firstCurrent(companyCic: company.company_cic, on: req.db) else {

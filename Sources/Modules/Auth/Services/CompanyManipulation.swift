@@ -3,6 +3,20 @@ import Fluent
 import FlorShopDTOs
 
 struct CompanyManipulation {
+    func getWorkedCompanies(employeeCic: String, db: any Database) async throws -> [CompanyResponseDTO] {
+        guard let employee = try await Employee.findEmployee(employeeCic: employeeCic, on: db) else {
+            throw Abort(.notFound, reason: "Employee not found")
+        }
+        let companies = try await EmployeeSubsidiary.findWorkedCompanies(employeeCic: employee.employeeCic, on: db)
+        return companies.map {
+            return CompanyResponseDTO(
+                company_cic: $0.companyCic,
+                name: $0.name,
+                is_company_owner: $0.owner.employeeCic == employeeCic,
+                suscription: nil
+            )
+        }
+    }
     func saveCompany(companyName: String, ownerId: UUID, ruc: String, on db: any Database) async throws -> Company {
         try await Company.validateCompanyNotExist(name: companyName, on: db)
 
@@ -159,7 +173,7 @@ struct CompanyManipulation {
         }
         return Array(mergedCompanies.values)
     }
-//
+
     func getEmployeeSubsidiariesWithInvitations(employeeCic: String, companyCic: String, on db: any Database) async throws -> [SubsidiaryResponseDTO] {
         let workSubsidiaries = try await getEmployeeSubsidiaries(
             employeeCic: employeeCic,

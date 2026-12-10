@@ -27,11 +27,12 @@ final class EmployeeSubsidiary: Model, @unchecked Sendable {
 }
 
 extension EmployeeSubsidiary {
-    static func findCompanies(employeeCic: String, on db: any Database) async throws -> [Company] {
+    static func findWorkedCompanies(employeeCic: String, on db: any Database) async throws -> [Company] {
         try await Company.query(on: db)
             .join(Subsidiary.self, on: \Subsidiary.$company.$id == \Company.$id)
             .join(EmployeeSubsidiary.self, on: \EmployeeSubsidiary.$subsidiary.$id == \Subsidiary.$id)
             .join(Employee.self, on: \Employee.$id == \EmployeeSubsidiary.$employee.$id)
+            .filter(Employee.self, \.$employeeCic == employeeCic)
             .with(\.$owner)
             .all()
     }

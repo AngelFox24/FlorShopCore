@@ -79,8 +79,8 @@ struct OrderController: RouteCollection {
                 suscriptionEventId = currentSusId
             case .new:
                 //TODO: Usar internal token + userCic
-                let employeeCompanies = try await self.authProvider.getCompanies(employeeCic: baseTokenPayload.sub.value, db: tx)
-                if let founderSuscription = try await Subscription.getFounderSubscription(employeeCompanies: employeeCompanies, on: tx) {
+                let employeeOwnedCompanies = try await Company.companiesOwnedBy(employeeCic: baseTokenPayload.sub.value, on: tx)
+                if let _ = try await Subscription.getFounderSubscription(employeeCompanies: employeeOwnedCompanies, on: tx) {
                     throw Abort(.internalServerError, reason: "User already has a founder suscription in another company")
                 }
                 try await plan.$features.load(on: tx)
@@ -140,6 +140,7 @@ struct OrderController: RouteCollection {
         let response: CreateOrderResponse = try await req.db.transaction { tx -> CreateOrderResponse in
             guard let employee = try await Employee.query(on: tx)
                 .filter(\.$employeeCic == baseToken.sub.value)
+                .with(\.$identities)
                 .first() else {
                 throw Abort(.badRequest, reason: "Employee not exist")
             }

@@ -48,10 +48,10 @@ struct EmployeeManipulation {
 //        return employeeToSave
 //    }
     func asociateInvitationIfExist(provider: AuthProvider, employeeIdentityDTO: EmployeeIdentityDTO, on db: any Database) async throws {
-        let invitations = try await Invitation.findUnclaimedPendingInvitations(email: employeeIdentityDTO.email, on: db)
-        guard !invitations.isEmpty else {//Hay invitaciones pendientes sin asignar
-            return
-        }
+//        let invitations = try await Invitation.findUnclaimedPendingInvitations(email: employeeIdentityDTO.email, on: db)
+//        guard !invitations.isEmpty else {//Hay invitaciones pendientes sin asignar
+//            return
+//        }
         //Creamos el usuario porque ya ha sido invitado
 //        let user = try await saveEmployee(provider: provider, employeeIdentityDTO: employeeIdentityDTO, on: db)
 //        guard let userId = user.id else {

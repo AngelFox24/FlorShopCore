@@ -21,3 +21,4 @@ extension InitialDataDTO: @retroactive Content {}
 extension CompanySubsidiariesDTO: @retroactive Content {}
 extension InternalTokenResponse: @retroactive Content {}
 extension CompleteRegistrationResponse: @retroactive Content {}
+extension InvitationClientDTO: @retroactive Content {}

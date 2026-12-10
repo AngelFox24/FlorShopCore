@@ -127,7 +127,6 @@ extension Employee {
             employeeCic: employeeCic,
             name: name,
             lastName: lastName,
-            email: identities.first?.email ?? "",
             phoneNumber: phoneNumber,
             imageUrl: imageUrl,
             createdAt: createdAt!,

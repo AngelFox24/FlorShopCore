@@ -8,6 +8,8 @@ struct AuthCompanyController: RouteCollection {
     let employeeManipulation: EmployeeManipulation
     let companyManipulation: CompanyManipulation
     func boot(routes: any RoutesBuilder) throws {
+        let companyWithPlans = routes.grouped("company-with-suscription")
+        companyWithPlans.get(use: getCompaniesWithPlan)
         let company = routes.grouped("company")
         company.get(use: getUserCompanies)
         company.post(use: updateCompany)
@@ -16,16 +18,43 @@ struct AuthCompanyController: RouteCollection {
         let cic = company.grouped("cic")
         cic.get(use: getUserCompany)
     }
-    
-    //MARK: GET: company
+    //Usado por la app
+    //MARK: GET: /company
     @Sendable
     func getUserCompanies(_ req: Request) async throws -> [CompanyResponseDTO] {
         let payload = try await req.jwt.selfflorshop.verifyBaseToken()
-        let companies: [CompanyResponseDTO] = try await companyManipulation.getEmployeeCompaniesWithInvitations(
-            employeeCic: payload.sub.value,
-            on: req.db
-        )
-        return companies
+        return try await companyManipulation.getWorkedCompanies(employeeCic: payload.sub.value, db: req.db)
+    }
+    //Usado por la web
+    //MARK: GET: /company-with-suscription
+    @Sendable
+    func getCompaniesWithPlan(_ req: Request) async throws -> [CompanyResponseDTO] {
+        let _ = try await req.jwt.selfflorshop.verify()
+        let baseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken()
+        //TODO: Usar internal token + userCic
+        let companies: [CompanyResponseDTO] = try await self.companyManipulation.getWorkedCompanies(employeeCic: baseTokenPayload.sub.value, db: req.db)
+        var companiesWithSuscription: [CompanyResponseDTO] = []
+        companiesWithSuscription.reserveCapacity(companies.count)
+        for company in companies {
+            guard let subscription = try await Subscription.firstCurrent(companyCic: company.company_cic, on: req.db) else {
+                companiesWithSuscription.append(company)
+                continue
+            }
+            let suscriptionInfo = SuscriptionClientDTO(
+                suscriptionCic: subscription.subscriptionCic,
+                suscriptionExpireAt: subscription.endAt,
+                planName: subscription.plan.name,
+                planPrice: Money(subscription.plan.price)
+            )
+            let newCompany = CompanyResponseDTO(
+                company_cic: company.company_cic,
+                name: company.name,
+                is_company_owner: company.is_company_owner,
+                suscription: suscriptionInfo
+            )
+            companiesWithSuscription.append(newCompany)
+        }
+        return companiesWithSuscription
     }
     //MARK: GET: /company/cic?companyCic=3293F1F2-F6D9-4386-8CC9-857448F5618E
     @Sendable
@@ -38,7 +67,7 @@ struct AuthCompanyController: RouteCollection {
         }
         let _ = try await req.jwt.selfflorshop.verify()
         let baseToken = try await req.jwt.selfflorshop.verifyBaseToken(baseTokenStr)
-        guard let company = try await Company.getEmployeeCompany(companyCic: companyCic, employeeCic: baseToken.sub.value, on: req.db) else {
+        guard let company = try await Company.getCompany(companyCic: companyCic, employeeCic: baseToken.sub.value, on: req.db) else {
             throw Abort(.notFound, reason: "Company not found")
         }
         return try await company.toDTO(employeeCic: baseToken.sub.value, on: req.db)

@@ -69,8 +69,8 @@ extension Subscription {
             .first()
     }
 
-    static func getFounderSubscription(employeeCompanies: [CompanyResponseDTO], on db: any Database) async throws -> Subscription? {
-        let companiesCic: [String] = employeeCompanies.map { $0.company_cic }
+    static func getFounderSubscription(employeeCompanies: [Company], on db: any Database) async throws -> Subscription? {
+        let companiesCic: [String] = employeeCompanies.map { $0.companyCic }
         guard !companiesCic.isEmpty else { return nil }
         return try await Subscription.query(on: db)
             .join(Plan.self, on: \Plan.$id == \Subscription.$plan.$id)
@@ -84,9 +84,9 @@ extension Subscription {
         
     }
     static func userHasFounderElsewhere(excluding companyCic: String,
-                                        companies: [CompanyResponseDTO],
+                                        companies: [Company],
                                         on db: any Database) async throws -> Bool {
-        let otherCics = companies.map(\.company_cic).filter { $0 != companyCic }
+        let otherCics = companies.map(\.companyCic).filter { $0 != companyCic }
         guard !otherCics.isEmpty else { return false }
         
         let existing = try await Subscription.query(on: db)

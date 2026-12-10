@@ -1,14 +1,6 @@
 import Fluent
 import Foundation
 import FlorShopDTOs
-//TODO: Mover a FlorShopDTOs
-enum InvitationStatus: String, Codable {
-    case pending
-    case accepted
-    case rejected
-    case expired
-    case revoked
-}
 
 final class Invitation: Model, @unchecked Sendable {
     static let schema = "invitations"
@@ -17,6 +9,7 @@ final class Invitation: Model, @unchecked Sendable {
     @OptionalParent(key: "invited_employee_id") var invitedEmployee: Employee?
     @Parent(key: "subsidiary_id") var subsidiary: Subsidiary
     @Parent(key: "role_id") var role: Role
+    @Field(key: "invitation_cic") var invitationCic: String
     @Field(key: "email") var email: String
     @Field(key: "status") var status: InvitationStatus
     @Field(key: "expired_at") var expiredAt: Date
@@ -30,6 +23,7 @@ final class Invitation: Model, @unchecked Sendable {
         invitedEmployeeId: UUID?,
         subsidiaryId: UUID,
         roleId: UUID,
+        invitationCic: String,
         email: String,
         status: InvitationStatus,
         expiredAt: Date
@@ -38,6 +32,7 @@ final class Invitation: Model, @unchecked Sendable {
         self.$invitedEmployee.id = invitedEmployeeId
         self.$subsidiary.id = subsidiaryId
         self.$role.id = roleId
+        self.invitationCic = invitationCic
         self.email = email
         self.status = status
         self.expiredAt = expiredAt
@@ -45,9 +40,27 @@ final class Invitation: Model, @unchecked Sendable {
 }
 
 extension Invitation {
-    static func findUnclaimedPendingInvitations(email: String, on db: any Database) async throws -> [Invitation] {
+    func toDTO() -> InvitationClientDTO {
+        InvitationClientDTO(
+            invitationCic: invitationCic,
+            invitedByEmployee: invitedByEmployee.toEmployeeDTO(),
+            subsidiary: subsidiary.toSubsidiaryDTO(),
+            role: role.toDTO(permissions: []),
+            expiredAt: expiredAt
+        )
+    }
+}
+
+extension Array where Element == Invitation {
+    func mapToListDTO() -> [InvitationClientDTO] {
+        return self.compactMap({$0.toDTO()})
+    }
+}
+
+extension Invitation {
+    static func findUnclaimedPendingInvitations(emails: [String], on db: any Database) async throws -> [Invitation] {
         try await query(on: db)
-            .filter(\.$email == email)
+            .filter(\.$email ~~ emails)
             .filter(\.$status == .pending)
             .filter(\.$invitedEmployee.$id == nil)
             .filter(\.$expiredAt >= Date())

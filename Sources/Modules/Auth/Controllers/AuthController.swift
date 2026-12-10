@@ -23,7 +23,7 @@ struct AuthController: RouteCollection {
         internalService.post(use: getServiceToken)
         auth.grouped("complete-info").post(use: postAdditionalInfo)
     }
-    //MARK: Get: auth
+    //MARK: GET: /auth
     func getKeys(req: Request) throws -> Response {
         guard let publicKeyPath = Environment.get(EnvironmentVariables.jwtEcdsaExternalPublicKeyPath.rawValue) else {//Se obtiene en el momento porque se espera que un futuro rote las claves
             throw Abort(.internalServerError, reason: "Public key \(EnvironmentVariables.jwtEcdsaExternalPublicKeyPath.rawValue) not found in .env.***")
