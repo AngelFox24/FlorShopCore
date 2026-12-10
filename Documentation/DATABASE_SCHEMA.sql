@@ -100,6 +100,7 @@ CREATE TABLE invitations (
     invited_employee_id UUID REFERENCES employees(id) ON DELETE SET NULL,
     subsidiary_id UUID NOT NULL REFERENCES subsidiaries(id) ON DELETE CASCADE,
     role_id UUID NOT NULL,
+    invitation_cic VARCHAR(255) NOT NULL UNIQUE,
     email VARCHAR(320) NOT NULL,
     status VARCHAR(20) NOT NULL CHECK (
         status IN ('pending', 'accepted', 'rejected', 'expired', 'revoked')

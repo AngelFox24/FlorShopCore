@@ -7,6 +7,7 @@ struct CreateInvitation: AsyncMigration {
             .field("invited_employee_id", .uuid, .references(Employee.schema, "id", onDelete: .setNull))
             .field("subsidiary_id", .uuid, .required, .references(Subsidiary.schema, "id", onDelete: .cascade))
             .field("role_id", .uuid, .required)
+            .field("invitation_cic", .string, .required)
             .field("email", .string, .required)
             .field("status", .string, .required)
             .field("expired_at", .datetime, .required)

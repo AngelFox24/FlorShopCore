@@ -58,13 +58,17 @@ extension Array where Element == Invitation {
 }
 
 extension Invitation {
-    static func findUnclaimedPendingInvitations(emails: [String], on db: any Database) async throws -> [Invitation] {
-        try await query(on: db)
+    static func findPendingInvitations(employeeCic: String, emails: [String], on db: any Database) async throws -> [Invitation] {
+        let invitations = try await query(on: db)
             .filter(\.$email ~~ emails)
             .filter(\.$status == .pending)
-            .filter(\.$invitedEmployee.$id == nil)
             .filter(\.$expiredAt >= Date())
+            .with(\.$invitedEmployee)
+            .with(\.$invitedByEmployee)
             .all()
+        return invitations.filter { invitation in
+            invitation.invitedEmployee == nil || invitation.invitedEmployee?.employeeCic == employeeCic
+        }
     }
 
     static func pendingForEmployee(employeeCic: String, on db: any Database) async throws -> [Invitation] {
