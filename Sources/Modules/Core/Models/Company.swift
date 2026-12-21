@@ -82,9 +82,6 @@ extension Company {
             .filter(Employee.self, \.$employeeCic == employeeCic)
             .filter(EmployeeSubsidiary.self, \.$isActive == true)
             .with(\.$owner)
-//            .with(\.$subsidiaries) { subsidiary in
-//                subsidiary.with(\.$userSubsidiaries)
-//            }
             .all()
     }
     
@@ -97,12 +94,33 @@ extension Company {
             .filter(Invitation.self, \.$status == .pending)
             .filter(Invitation.self, \.$expiredAt >= Date())
             .with(\.$owner)
-//            .with(\.$subsidiaries) { subsidiary in
-//                subsidiary.with(\.$invitations) { invitation in
-//                    invitation.with(\.$invitedUser)
-//                }
-//            }
             .all()
+    }
+    
+    static func employeeHasBilling(companyCic: String, employeeCic: String, on db: any Database) async throws -> Bool {
+        // 1) Owner de ESTA compañía
+        let isOwner = try await Company.query(on: db)
+            .join(Employee.self, on: \Employee.$id == \Company.$owner.$id)
+            .filter(\.$companyCic == companyCic)          // <-- faltaba
+            .filter(Employee.self, \.$employeeCic == employeeCic)
+            .first() != nil
+
+        if isOwner { return true }
+
+        // 2) Miembro activo con permiso manageBilling
+        return try await EmployeeSubsidiary.query(on: db)
+            .join(Subsidiary.self, on: \Subsidiary.$id == \EmployeeSubsidiary.$subsidiary.$id)
+            .join(Employee.self, on: \Employee.$id == \EmployeeSubsidiary.$employee.$id)
+            .join(Company.self, on: \Company.$id == \Subsidiary.$company.$id)
+            .join(Role.self, on: \Role.$id == \EmployeeSubsidiary.$role.$id)
+            .join(RolePermission.self, on: \RolePermission.$role.$id == \Role.$id)
+            .join(Permission.self, on: \Permission.$id == \RolePermission.$permission.$id)
+            .filter(Employee.self, \.$employeeCic == employeeCic)
+            .filter(Company.self, \.$companyCic == companyCic)
+            .filter(Permission.self, \.$key == .manageBilling)
+            .filter(Role.self, \.$isActive == true)
+            .filter(EmployeeSubsidiary.self, \.$isActive == true)
+            .first() != nil
     }
 }
 

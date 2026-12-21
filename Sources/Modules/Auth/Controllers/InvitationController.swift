@@ -12,8 +12,10 @@ struct InvitationController: RouteCollection {
         invitation.post(":invitationCic", "accept", use: acceptInvitation)
         invitation.post(":invitationCic", "reject", use: rejectInvitation)
         invitation.post(":invitationCic", "revoke", use: revokeInvitation)
+        let subsidiaryInvitation = routes.grouped("subsidiary-invitations")
+        subsidiaryInvitation.get(use: getSubsidiaryInvitations)
     }
-    //GET: /invitation
+    //MARK: GET: /invitation
     @Sendable
     func getInvitations(_ req: Request) async throws -> [InvitationClientDTO] {
         let baseToken = try await req.jwt.selfflorshop.verifyBaseToken()
@@ -33,7 +35,22 @@ struct InvitationController: RouteCollection {
         }
         return invitations.mapToListDTO()
     }
-    //POST: /invitation
+    //MARK: GET: /subsidiary-invitations
+    @Sendable
+    func getSubsidiaryInvitations(_ req: Request) async throws -> [InvitationClientDTO] {
+        let scopedToken = try await req.jwt.selfflorshop.verifyScopedToken()
+        let invitations = try await Invitation.findSubsidiaryPendingInvitations(
+            subsidiaryCic: scopedToken.subsidiaryCic,
+            on: req.db
+        )
+        for invitation in invitations {
+            try await invitation.$role.load(on: req.db)
+            try await invitation.$subsidiary.load(on: req.db)
+            try await invitation.subsidiary.$company.load(on: req.db)
+        }
+        return invitations.mapToListDTO()
+    }
+    //MARK: POST: /invitation
     @Sendable
     func registerInvitation(_ req: Request) async throws -> DefaultResponse {
         let scopedToken = try await req.jwt.selfflorshop.verifyScopedToken()
@@ -208,6 +225,7 @@ struct InvitationController: RouteCollection {
     }
 
     //MARK: POST: /invitation/:invitationCic/revoke
+    //TODO: Hacer idenpotente
     @Sendable
     func revokeInvitation(_ req: Request) async throws -> DefaultResponse {
         guard let invitationCic = req.parameters.get("invitationCic") else {

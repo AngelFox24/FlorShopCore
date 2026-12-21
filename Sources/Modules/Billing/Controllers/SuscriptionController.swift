@@ -10,7 +10,7 @@ struct SuscriptionController: RouteCollection {
 
     @Sendable
     func getByCic(_ req: Request) async throws -> SuscriptionServerDTO {
-        let _ = try await req.jwt.florshop.verify()
+        let _ = try await req.jwt.selfflorshop.verify()
 
         guard let subscriptionCic = try? req.query.get(String.self, at: "subscriptionCic") else {
             throw Abort(.badRequest, reason: "Must specify a subscriptionCic")

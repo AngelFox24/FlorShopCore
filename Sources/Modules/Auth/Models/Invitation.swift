@@ -43,6 +43,7 @@ extension Invitation {
     func toDTO() -> InvitationClientDTO {
         InvitationClientDTO(
             invitationCic: invitationCic,
+            email: email,
             invitedByEmployee: invitedByEmployee.toEmployeeDTO(),
             subsidiary: subsidiary.toSubsidiaryDTO(),
             role: role.toDTO(permissions: []),
@@ -69,6 +70,15 @@ extension Invitation {
         return invitations.filter { invitation in
             invitation.invitedEmployee == nil || invitation.invitedEmployee?.employeeCic == employeeCic
         }
+    }
+    static func findSubsidiaryPendingInvitations(subsidiaryCic: String, on db: any Database) async throws -> [Invitation] {
+        try await query(on: db)
+            .join(Subsidiary.self, on: \Subsidiary.$id == \Invitation.$subsidiary.$id)
+            .filter(Subsidiary.self, \.$subsidiaryCic == subsidiaryCic)
+            .filter(\.$status == .pending)
+            .filter(\.$expiredAt >= Date())
+            .with(\.$invitedByEmployee)
+            .all()
     }
 
     static func pendingForEmployee(employeeCic: String, on db: any Database) async throws -> [Invitation] {

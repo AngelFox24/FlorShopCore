@@ -129,12 +129,12 @@ struct OrderController: RouteCollection {
     //MARK: POST: /orders
     @Sendable
     func createOrder(_ req: Request) async throws -> CreateOrderResponse {
-        let _ = try await req.jwt.florshop.verify()//Internal Token
+        let _ = try await req.jwt.selfflorshop.verify()//Internal Token
         guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
             throw Abort(.unauthorized, reason: "Missing user token")
         }
         print("[OrderController] BaseToken: \(baseTokenStr)")
-        let baseToken: BaseTokenPayload = try await req.jwt.florshop.verifyBaseToken(baseTokenStr)
+        let baseToken: BaseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken(baseTokenStr)
         let dto = try req.content.decode(CreateOrderRequest.self)
         try authorizeBilling(request: req, companyCic: dto.companyCic)
         let response: CreateOrderResponse = try await req.db.transaction { tx -> CreateOrderResponse in

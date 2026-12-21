@@ -25,7 +25,7 @@ struct PlanController: RouteCollection {
     //MARK: GET: plans/cic?planCic=2660F849-7CC3-43D5-9487-4676D8098BFC
     @Sendable
     func getPlanByCic(_ req: Request) async throws -> PlanDTO {//Para Auth en Valkey Event
-        let _ = try await req.jwt.florshop.verify()
+        let _ = try await req.jwt.selfflorshop.verify()
         guard let planCic = try? req.query.get(String.self, at: "planCic") else {
             throw Abort(.badRequest, reason: "Must specify a planCic id")
         }
@@ -38,7 +38,7 @@ struct PlanController: RouteCollection {
     //MARK: GET: plans/plan?planCic=2660F849-7CC3-43D5-9487-4676D8098BFC
     @Sendable
     func getPlanWebByCic(_ req: Request) async throws -> PlanWebClientDTO {//Para Web
-        let _ = try await req.jwt.florshop.verify()
+        let _ = try await req.jwt.selfflorshop.verify()
         guard let planCic = try? req.query.get(String.self, at: "planCic") else {
             throw Abort(.badRequest, reason: "Must specify a planCic id")
         }
@@ -51,7 +51,7 @@ struct PlanController: RouteCollection {
     //MARK: GET: /plans
     @Sendable
     func getAllActivePlans(_ req: Request) async throws -> [PlanWebClientDTO] {
-        let _ = try await req.jwt.florshop.verify()
+        let _ = try await req.jwt.selfflorshop.verify()
         let plans: [PlanWebClientDTO] = try await Plan.getAllActivePlans(on: req.db)
         var availablePlans: [PlanWebClientDTO] = []
         if let founder = plans.filter({ $0.price.cents == 0 }).first {
@@ -73,8 +73,8 @@ struct PlanController: RouteCollection {
             throw Abort(.badRequest, reason: "Must specify a companyCic")
         }
         //JWT
-        let _ = try await req.jwt.florshop.verify()
-        let baseTokenPayload = try await req.jwt.florshop.verifyBaseToken()
+        let _ = try await req.jwt.selfflorshop.verify()
+        let baseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken()
         //LOGIC
         // 1. Obtain all companies of the user (needed for founder-plan cross‑company check)
         //TODO: Usar internal token + userCic
@@ -248,30 +248,29 @@ struct PlanController: RouteCollection {
         guard let companyCic = try? req.query.get(String.self, at: "companyCic") else {
             throw Abort(.badRequest, reason: "Must specify a companyCic id")
         }
-        guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
-            throw Abort(.unauthorized, reason: "Missing user token")
-        }
-        let _ = try await req.jwt.selfflorshop.verify()
-        let _: BaseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken()
+        let baseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken()
         //TODO: Usar internal token + userCic
-        let company: CompanyResponseDTO = try await self.authProvider.getCompany(companyCic: companyCic, baseToken: baseTokenStr, on: req)
-        guard let subscription = try await Subscription.firstCurrent(companyCic: company.company_cic, on: req.db) else {
-            return company
+        guard let companyEntity = try await Company.getCompany(companyCic: companyCic, employeeCic: baseTokenPayload.sub.value, on: req.db) else {
+            throw Abort(.notFound, reason: "Company not found")
         }
-        let suscriptionInfo = SuscriptionClientDTO(
-            suscriptionCic: subscription.subscriptionCic,
-            suscriptionExpireAt: subscription.endAt,
-            planName: subscription.plan.name,
-            planPrice: Money(subscription.plan.price)
-        )
+        let haveBillingPermission = try await Company.employeeHasBilling(companyCic: companyCic, employeeCic: baseTokenPayload.sub.value, on: req.db)
+        let suscription: SuscriptionClientDTO?
+        if haveBillingPermission {
+            if let subscription = try await Subscription.firstCurrent(companyCic: companyEntity.companyCic, on: req.db) {
+                suscription = SuscriptionClientDTO(
+                    suscriptionCic: subscription.subscriptionCic,
+                    suscriptionExpireAt: subscription.endAt,
+                    planName: subscription.plan.name,
+                    planPrice: Money(subscription.plan.price)
+                )
+            } else { suscription = nil }
+        } else { suscription = nil }
         let newCompany = CompanyResponseDTO(
-            company_cic: company.company_cic,
-            name: company.name,
-            is_company_owner: company.is_company_owner,
-            suscription: suscriptionInfo
+            company_cic: companyEntity.companyCic,
+            name: companyEntity.name,
+            is_company_owner: companyEntity.owner.employeeCic == baseTokenPayload.sub.value,
+            suscription: suscription
         )
         return newCompany
     }
-    
-
 }

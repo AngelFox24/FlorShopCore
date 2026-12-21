@@ -26,7 +26,7 @@ struct ChargeController: RouteCollection {
 
     @Sendable
     func getSubscriptionByCic(_ req: Request) async throws -> SuscriptionServerDTO {
-        let _ = try await req.jwt.florshop.verify()
+        let _ = try await req.jwt.selfflorshop.verify()
 
         guard let suscriptionCic = try? req.query.get(String.self, at: "suscriptionCic") else {
             throw Abort(.badRequest, reason: "Must specify a suscriptionCic")
@@ -45,11 +45,11 @@ struct ChargeController: RouteCollection {
     //MARK: POST: /orders
     @Sendable
     func createCharge(_ req: Request) async throws -> CreateChargeResponse {
-        let _ = try await req.jwt.florshop.verify()//Internal Token
+        let _ = try await req.jwt.selfflorshop.verify()//Internal Token
         guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
             throw Abort(.unauthorized, reason: "Missing user token")
         }
-        let baseToken: BaseTokenPayload = try await req.jwt.florshop.verifyBaseToken()
+        let baseToken: BaseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken()
         let dto = try req.content.decode(CreateChargeRequest.self)
         let response: OrderTransaction = try await req.db.transaction { tx -> OrderTransaction in
             //Guardamos el token del cargo
