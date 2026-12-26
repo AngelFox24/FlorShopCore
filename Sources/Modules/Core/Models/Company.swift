@@ -69,7 +69,7 @@ extension Company {
         
         if let company = existingCompany {
             if company.name == name {
-                throw Abort(.conflict, reason: "A company with the name '\(name)' already exists.")
+                throw APIError.business(.companyNameAlreadyExists, message: "A company with the name '\(name)' already exists.")
             }
         }
     }

@@ -14,36 +14,36 @@ struct ProductController: RouteCollection {
     @Sendable
     func save(req: Request) async throws -> DefaultResponse {
         guard let payload = req.scopedTokenPayload else {
-            throw Abort(.unauthorized, reason: "No se encontró el scoped token validado")
+            throw ServerAuthErrorCode.scopedTokenMissing
         }
         guard req.authorizationContext?.has(.manageProducts) == true else {
-            throw Abort(.forbidden, reason: "El usuario no tiene permiso para administrar productos")
+            throw APIError.auth(.permissionDenied, message: "El usuario no tiene permiso para administrar productos")
         }
         let productDTO = try req.content.decode(ProductServerDTO.self)
         guard productDTO.productName != "" else {
-            throw Abort(.badRequest, reason: "El nombre del producto no puede ser vacio")
+            throw APIError.business(.productNameRequired, message: "El nombre del producto no puede ser vacio")
         }
         let responseString: String = try await req.db.transaction { transaction -> String in
             guard let subsidiaryEntity = try await Subsidiary.findSubsidiary(subsidiaryCic: payload.subsidiaryCic, on: transaction),
                   let subsidiaryId = subsidiaryEntity.id else {
-                throw Abort(.badRequest, reason: "La subsidiaria no existe")
+                throw APIError.business(.subsidiaryNotFound, message: "La subsidiaria no existe")
             }
             if let productCic = productDTO.productCic {//Tiene la intension de actualizar un producto
                 var result = "Don't updated"
                 guard let product = try await Product.findProduct(productCic: productCic, on: transaction) else {
-                    throw Abort(.badRequest, reason: "El producto no existe para ser actualizado")
+                    throw APIError.business(.productNotFound, message: "El producto no existe para ser actualizado")
                 }
                 if !productDTO.isMainEqual(to: product) {
                     //Update
                     if product.productName != productDTO.productName {
                         guard try await !productNameExist(productDTO: productDTO, companyCic: payload.companyCic, db: transaction) else {
-                            throw Abort(.badRequest, reason: "El nombre del producto ya existe")
+                            throw APIError.business(.productNameAlreadyExists, message: "El nombre del producto ya existe")
                         }
                         product.productName = productDTO.productName
                     }
                     if product.barCode != productDTO.barCode {
                         guard try await !productBarCodeExist(productDTO: productDTO, companyCic: payload.companyCic, db: transaction) else {
-                            throw Abort(.badRequest, reason: "El codigo de barras del producto ya existe")
+                            throw APIError.business(.productBarcodeAlreadyExists, message: "El codigo de barras del producto ya existe")
                         }
                         product.barCode = productDTO.barCode
                     }
@@ -57,7 +57,7 @@ struct ProductController: RouteCollection {
                     subsidiaryCic: payload.subsidiaryCic,
                     on: transaction
                 ) else {
-                    throw Abort(.badRequest, reason: "ProductSubsidiary no existe")
+                    throw APIError.business(.productSubsidiaryNotFound, message: "ProductSubsidiary no existe")
                 }
                 if !productDTO.isChildEqual(to: productSubsidiary) {
                     if productDTO.isActive && !productSubsidiary.isActive {
@@ -77,13 +77,13 @@ struct ProductController: RouteCollection {
                 return result
             } else {
                 guard let companyEntity = try await Company.findCompany(companyCic: payload.companyCic, on: transaction) else {
-                    throw Abort(.badRequest, reason: "La compañia no existe")
+                    throw APIError.business(.companyNotFound, message: "La compañia no existe")
                 }
                 guard try await !productNameExist(productDTO: productDTO, companyCic: payload.companyCic, db: transaction) else {
-                    throw Abort(.badRequest, reason: "El nombre del producto ya existe")
+                    throw APIError.business(.productNameAlreadyExists, message: "El nombre del producto ya existe")
                 }
                 guard try await !productBarCodeExist(productDTO: productDTO, companyCic: payload.companyCic, db: transaction) else {
-                    throw Abort(.badRequest, reason: "El codigo de barras del producto ya existe")
+                    throw APIError.business(.productBarcodeAlreadyExists, message: "El codigo de barras del producto ya existe")
                 }
                 //Create
                 if productDTO.isActive {
@@ -102,7 +102,7 @@ struct ProductController: RouteCollection {
                 )
                 try await productNew.save(on: transaction)
                 guard let productId = productNew.id else {
-                    throw Abort(.internalServerError, reason: "Product id no encontrado")
+                    throw InternalServerError("Product id no encontrado")
                 }
                 let newProductSubsidiary = ProductSubsidiary(
                     productId: productId,
@@ -123,7 +123,7 @@ struct ProductController: RouteCollection {
         guard let subscription = try await Subscription.firstCurrent(companyCic: companyCic, on: db),
               let plan = try await Plan.getPlan(planCic: subscription.plan.planCic, on: db),
               let maxProducts = plan.features.first(where: { $0.key == .maxProducts })?.valueInt else {
-            throw Abort(.forbidden, reason: "No se encontró el límite de productos del plan")
+            throw InternalServerError("No se encontró el límite de productos del plan")
         }
 
         let activeProducts = try await ProductSubsidiary.activeProductCount(
@@ -132,7 +132,7 @@ struct ProductController: RouteCollection {
         )
 
         guard activeProducts < maxProducts else {
-            throw Abort(.forbidden, reason: "Se alcanzó el límite de productos activos del plan")
+            throw APIError.business(.productLimitReached, message: "Se alcanzó el límite de productos activos del plan")
         }
     }
 

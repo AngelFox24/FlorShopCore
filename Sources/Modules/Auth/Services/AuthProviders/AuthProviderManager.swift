@@ -15,7 +15,7 @@ extension AuthProviderManager {
         on req: Request
     ) async throws -> EmployeeIdentityDTO {
         guard let provider = providers.first(where: { $0.name == providerType }) else {
-            throw Abort(.badRequest, reason: "Unsupported provider \(providerType)")
+            throw APIError.auth(.unsupportedAuthProvider, message: "Unsupported provider \(providerType)")
         }
         return try await provider.verifyToken(req: req)
     }
@@ -25,7 +25,7 @@ extension AuthProviderManager {
         on req: Request
     ) async throws -> EmployeeIdentityDTO {
         guard let provider = providers.first(where: { $0.name == providerType }) else {
-            throw Abort(.badRequest, reason: "Unsupported provider \(providerType)")
+            throw APIError.auth(.unsupportedAuthProvider, message: "Unsupported provider \(providerType)")
         }
         return try await provider.verifyToken(token: token, req: req)
     }

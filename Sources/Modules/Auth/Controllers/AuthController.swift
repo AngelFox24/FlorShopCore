@@ -26,12 +26,12 @@ struct AuthController: RouteCollection {
     //MARK: GET: /auth
     func getKeys(req: Request) throws -> Response {
         guard let publicKeyPath = Environment.get(EnvironmentVariables.jwtEcdsaExternalPublicKeyPath.rawValue) else {//Se obtiene en el momento porque se espera que un futuro rote las claves
-            throw Abort(.internalServerError, reason: "Public key \(EnvironmentVariables.jwtEcdsaExternalPublicKeyPath.rawValue) not found in .env.***")
+            throw InternalServerError("Public key \(EnvironmentVariables.jwtEcdsaExternalPublicKeyPath.rawValue) not found in .env.***")
         }
 
         let publicKey = try ES256PublicKey(pem: String(contentsOfFile: publicKeyPath))
         guard let parameters = publicKey.parameters else {
-            throw Abort(.internalServerError, reason: "Public don't have parameters")
+            throw InternalServerError("Public don't have parameters")
         }
         let jwkJSON = """
         {
@@ -83,7 +83,7 @@ struct AuthController: RouteCollection {
             provider: authRequest.provider,
             on: req.db
         ) else {
-            throw Abort(.unauthorized, reason: "UserIdentity not found")
+            throw APIError.auth(.userIdentityNotFound, message: "UserIdentity not found")
         }
         let tokenString = try await TokenService.generateBaseToken(for: user, req: req)
         return BaseTokenResponse(baseToken: tokenString)
@@ -93,10 +93,10 @@ struct AuthController: RouteCollection {
     @Sendable
     func authHandlerFree(_ req: Request) async throws -> BaseTokenResponse {
         guard let employeeCic = try? req.query.get(String.self, at: "userCic") else {
-            throw Abort(.badRequest, reason: "Must specify a subsidiary id")
+            throw APIError.business(.invalidRequest, message: "Must specify a subsidiary id")
         }
         guard let employee = try await Employee.findEmployee(employeeCic: employeeCic, on: req.db) else {
-            throw Abort(.unauthorized, reason: "UserIdentity not found")
+            throw APIError.auth(.userIdentityNotFound, message: "UserIdentity not found")
         }
         let tokenString = try await TokenService.generateBaseToken(for: employee, req: req)
         return BaseTokenResponse(baseToken: tokenString)
@@ -105,10 +105,10 @@ struct AuthController: RouteCollection {
     @Sendable
     func refreshScopedToken(req: Request) async throws -> ScopedTokenResponse {
         guard let refreshTokenDTO = try? req.content.decode(RefreshTokenRequest.self) else {
-            throw Abort(.badRequest, reason: "Invalid request, need a refresh token")
+            throw APIError.business(.invalidRequest, message: "Invalid request, need a refresh token")
         }
         guard let refreshToken = try await RefreshToken.findRefreshScopedToken(token: refreshTokenDTO.refreshToken, on: req.db) else {
-            throw Abort(.unauthorized, reason: "Invalid refresh token")
+            throw APIError.auth(.refreshTokenInvalid, message: "Invalid refresh token")
         }
         try refreshToken.validate()
         let scopedToken = try await TokenService.generateScopedToken(
@@ -123,7 +123,7 @@ struct AuthController: RouteCollection {
         guard let clientID = Environment.get(EnvironmentVariables.googleClientId.rawValue),
               let redirectURI = Environment.get(EnvironmentVariables.googleRedirectUri.rawValue)
         else {
-            throw Abort(.internalServerError)
+            throw InternalServerError("Google OAuth is not configured")
         }
         let scope = "openid email profile"
         let googleURL =
@@ -162,7 +162,7 @@ struct AuthController: RouteCollection {
             URLQueryItem(name: "code", value: authorizationCode.code)
         ]
         guard let redirectURL = components?.url else {
-            throw Abort(.internalServerError, reason: "Could not build registration redirect URL")
+            throw InternalServerError("Could not build registration redirect URL")
         }
         let response = req.redirect(to: redirectURL.absoluteString)
         response.headers.cacheControl = .init(noStore: true)
@@ -175,7 +175,7 @@ struct AuthController: RouteCollection {
     func exchangeAuthCodeForToken(req: Request) async throws -> ExchangeCodeResponse {
         let codeExchangeReq = try req.content.decode(CodeExchangeRequest.self)
         guard let authorizationCode = try await AuthorizationCode.find(code: codeExchangeReq.code, on: req.db) else {
-            throw Abort(.notFound, reason: "This code not found")
+            throw APIError.auth(.authorizationCodeNotFound, message: "This code not found")
         }
         let exchangeCode = try await AuthorizationCode.exchange(code: codeExchangeReq.code, on: req.db)
         let baseToken: String?
@@ -191,10 +191,10 @@ struct AuthController: RouteCollection {
     @Sendable
     func getServiceToken(req: Request) async throws -> InternalTokenResponse {
         guard let dto = try? req.content.decode(InternalTokenRequest.self) else {
-            throw Abort(.badRequest, reason: "Invalid request")
+            throw APIError.business(.invalidRequest, message: "Invalid request")
         }
         guard let service = try await InternalService.find(serviceName: dto.service, password: dto.password, on: req.db) else {
-            throw Abort(.unauthorized, reason: "Invalid credentials")
+            throw APIError.auth(.invalidServiceCredentials, message: "Invalid credentials")
         }
         let token = try await TokenService.generateInternalServiceToken(for: service, req: req)
         return token
@@ -204,10 +204,10 @@ struct AuthController: RouteCollection {
     func postAdditionalInfo(req: Request) async throws -> DefaultResponse {
         let payload = try await req.jwt.selfflorshop.verifyBaseToken()
         guard let dto = try? req.content.decode(AuthAdditionalInfoRequest.self) else {
-            throw Abort(.badRequest, reason: "Invalid request")
+            throw APIError.business(.invalidRequest, message: "Invalid request")
         }
         guard let employee = try await Employee.findEmployee(employeeCic: payload.sub.value, on: req.db) else {
-            throw Abort(.badRequest, reason: "User not found")
+            throw APIError.business(.employeeNotFound, message: "User not found")
         }
         employee.name = dto.firstName
         employee.lastName = dto.lastName
@@ -229,7 +229,7 @@ struct AuthController: RouteCollection {
             let clientSecret = Environment.get(EnvironmentVariables.googleClientSecret.rawValue),
             let redirectURI = Environment.get(EnvironmentVariables.googleRedirectUri.rawValue)
         else {
-            throw Abort(.internalServerError, reason: "Missing env vars")
+            throw InternalServerError("Missing env vars")
         }
 
         let tokenRes = try await req.client.post(URI(string: "https://oauth2.googleapis.com/token")) { tokenReq in

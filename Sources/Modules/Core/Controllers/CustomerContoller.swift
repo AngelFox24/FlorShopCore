@@ -13,20 +13,20 @@ struct CustomerContoller: RouteCollection {
     @Sendable
     func save(req: Request) async throws -> DefaultResponse {
         guard let payload = req.scopedTokenPayload else {
-            throw Abort(.unauthorized, reason: "No se encontró el scoped token validado")
+            throw ServerAuthErrorCode.scopedTokenMissing
         }
         guard req.authorizationContext?.has(.manageCustomers) == true else {
-            throw Abort(.forbidden, reason: "El usuario no tiene permiso para administrar clientes")
+            throw APIError.auth(.permissionDenied, message: "El usuario no tiene permiso para administrar clientes")
         }
         let customerDTO = try req.content.decode(CustomerServerDTO.self)
         let responseString: String = try await req.db.transaction { transaction -> String in
             if let customerCic = customerDTO.customerCic {//tiene la intencion de actualizar
                 guard let customer = try await Customer.findCustomer(customerCic: customerCic, on: transaction) else {
-                    throw Abort(.badRequest, reason: "El cliente no existe para ser actualizado")
+                    throw APIError.business(.customerNotFound, message: "El cliente no existe para ser actualizado")
                 }
                 if customer.name != customerDTO.name || customer.lastName != customerDTO.lastName {
                     guard try await !customerFullNameExist(customerDTO: customerDTO, db: transaction) else {
-                        throw Abort(.badRequest, reason: "El nombre y apellido del cliente ya existe")
+                        throw APIError.business(.customerNameAlreadyExists, message: "El nombre y apellido del cliente ya existe")
                     }
                     customer.name = customerDTO.name
                     customer.lastName = customerDTO.lastName
@@ -60,10 +60,10 @@ struct CustomerContoller: RouteCollection {
                 //Create
                 guard let companyEntity = try await Company.findCompany(companyCic: payload.companyCic, on: transaction),
                       let companyEntityId = companyEntity.id else {
-                    throw Abort(.badRequest, reason: "La compañia no existe")
+                    throw APIError.business(.companyNotFound, message: "La compañia no existe")
                 }
                 guard try await !customerFullNameExist(customerDTO: customerDTO, db: transaction) else {
-                    throw Abort(.badRequest, reason: "El nombre y apellido del cliente ya existe")
+                    throw APIError.business(.customerNameAlreadyExists, message: "El nombre y apellido del cliente ya existe")
                 }
                 if customerDTO.isActive {
                     try await validateActiveCustomerLimit(
@@ -102,7 +102,7 @@ struct CustomerContoller: RouteCollection {
         guard let subscription = try await Subscription.firstCurrent(companyCic: companyCic, on: db),
               let plan = try await Plan.getPlan(planCic: subscription.plan.planCic, on: db),
               let maxCustomers = plan.features.first(where: { $0.key == .maxCustomers })?.valueInt else {
-            throw Abort(.forbidden, reason: "No se encontró el límite de clientes del plan")
+            throw InternalServerError("No se encontró el límite de clientes del plan")
         }
 
         let activeCustomers = try await Customer.activeCount(
@@ -111,7 +111,7 @@ struct CustomerContoller: RouteCollection {
         )
 
         guard activeCustomers < maxCustomers else {
-            throw Abort(.forbidden, reason: "Se alcanzó el límite de clientes activos del plan")
+            throw APIError.business(.customerLimitReached, message: "Se alcanzó el límite de clientes activos del plan")
         }
     }
 
@@ -119,19 +119,19 @@ struct CustomerContoller: RouteCollection {
     @Sendable
     func payDebt(req: Request) async throws -> PayCustomerDebtClientDTO {
         guard req.scopedTokenPayload != nil else {
-            throw Abort(.unauthorized, reason: "No se encontró el scoped token validado")
+            throw ServerAuthErrorCode.scopedTokenMissing
         }
         guard req.authorizationContext?.has(.collectCustomerDebts) == true else {
-            throw Abort(.forbidden, reason: "El usuario no tiene permiso para cobrar deudas de clientes")
+            throw APIError.auth(.permissionDenied, message: "El usuario no tiene permiso para cobrar deudas de clientes")
         }
         let payCustomerDebtParameters = try req.content.decode(PayCustomerDebtServerDTO.self)
         print("[payDebt] customerCic=\(payCustomerDebtParameters.customerCic) amount=\(payCustomerDebtParameters.amount)")
         guard let customer = try await Customer.findCustomer(customerCic: payCustomerDebtParameters.customerCic, on: req.db) else {
-            throw Abort(.badRequest, reason: "El cliente no existe")
+            throw APIError.business(.customerNotFound, message: "El cliente no existe")
         }
         print("[payDebt] customer found totalDebt=\(customer.totalDebt)")
         guard payCustomerDebtParameters.amount > 0 else {
-            throw Abort(.badRequest, reason: "El monto debe ser mayor a 0")
+            throw APIError.business(.invalidAmount, message: "El monto debe ser mayor a 0")
         }
         let remainingMoney = try await req.db.transaction { transaction -> Int in
             var customerTotalDebt = customer.totalDebt

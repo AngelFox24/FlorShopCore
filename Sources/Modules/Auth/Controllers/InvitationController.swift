@@ -20,7 +20,7 @@ struct InvitationController: RouteCollection {
     func getInvitations(_ req: Request) async throws -> [InvitationClientDTO] {
         let baseToken = try await req.jwt.selfflorshop.verifyBaseToken()
         guard let employee = try await Employee.findEmployee(employeeCic: baseToken.sub.value, on: req.db) else {
-            throw Abort(.badRequest, reason: "Employee not found")
+            throw APIError.business(.employeeNotFound, message: "Employee not found")
         }
         try await employee.$identities.load(on: req.db)
         let invitations = try await Invitation.findPendingInvitations(
@@ -56,20 +56,20 @@ struct InvitationController: RouteCollection {
         let scopedToken = try await req.jwt.selfflorshop.verifyScopedToken()
         //TODO: Validate ScopedToken role
         guard let employee = try await Employee.findEmployee(employeeCic: scopedToken.sub.value, on: req.db) else {
-            throw Abort(.badRequest, reason: "Employee not found")
+            throw APIError.business(.employeeNotFound, message: "Employee not found")
         }
         guard let subsidiary = try await Subsidiary.findSubsidiary(subsidiaryCic: scopedToken.subsidiaryCic, on: req.db) else {
-            throw Abort(.badRequest, reason: "subsidiary not found")
+            throw APIError.business(.subsidiaryNotFound, message: "subsidiary not found")
         }
         let invitationRequest = try req.content.decode(InvitationRequest.self)
         guard let role = try await Role.query(on: req.db)
             .filter(\.$roleCic == invitationRequest.roleCic)
             .filter(\.$subsidiary.$id == subsidiary.requireID())
             .first() else {
-            throw Abort(.badRequest, reason: "role not found for subsidiary")
+            throw APIError.business(.roleNotFound, message: "role not found for subsidiary")
         }
         guard role.roleName != "owner" else {
-            throw Abort(.badRequest, reason: "Owner role can't be assigned")
+            throw APIError.business(.roleOwnerReserved, message: "Owner role can't be assigned")
         }
         let invitedEmployee: EmployeeIdentity? = try await EmployeeIdentity.findFirstEmployeeIdentity(
             email: invitationRequest.email,
@@ -84,7 +84,7 @@ struct InvitationController: RouteCollection {
                subsidiaryCic: subsidiary.subsidiaryCic,
                on: req.db
            ) != nil {
-            throw Abort(.conflict, reason: "El empleado ya pertenece a esta subsidiaria")
+            throw APIError.business(.employeeAlreadyInSubsidiary, message: "El empleado ya pertenece a esta subsidiaria")
         }
 
         // Solo puede existir una invitación por email y subsidiaria.
@@ -96,9 +96,9 @@ struct InvitationController: RouteCollection {
         if let existingInvitation {
             switch existingInvitation.status {
             case .pending:
-                throw Abort(.conflict, reason: "El empleado ya tiene una invitación pendiente para esta subsidiaria")
+                throw APIError.business(.invitationAlreadyPending, message: "El empleado ya tiene una invitación pendiente para esta subsidiaria")
             case .accepted:
-                throw Abort(.conflict, reason: "La invitación ya fue aceptada para esta subsidiaria")
+                throw APIError.business(.invitationAlreadyAccepted, message: "La invitación ya fue aceptada para esta subsidiaria")
             default:
                 break
             }
@@ -142,13 +142,13 @@ struct InvitationController: RouteCollection {
     @Sendable
     func acceptInvitation(_ req: Request) async throws -> DefaultResponse {
         guard let invitationCic = req.parameters.get("invitationCic") else {
-            throw Abort(.badRequest, reason: "Missing invitationCic")
+            throw APIError.business(.invalidRequest, message: "Missing invitationCic")
         }
 
         // El empleado autenticado es quien acepta la invitación.
         let baseToken = try await req.jwt.selfflorshop.verifyBaseToken()
         guard let employee = try await Employee.findEmployee(employeeCic: baseToken.sub.value, on: req.db) else {
-            throw Abort(.badRequest, reason: "Employee not found")
+            throw APIError.business(.employeeNotFound, message: "Employee not found")
         }
         let employeeId = try employee.requireID()
         try await employee.$identities.load(on: req.db)
@@ -160,16 +160,16 @@ struct InvitationController: RouteCollection {
                 .with(\.$role)
                 .with(\.$subsidiary)
                 .first() else {
-                throw Abort(.notFound, reason: "Invitation not found")
+                throw APIError.business(.invitationNotFound, message: "Invitation not found")
             }
             guard invitation.status == .pending else {
-                throw Abort(.conflict, reason: "Invitation is not pending")
+                throw APIError.business(.invitationNotPending, message: "Invitation is not pending")
             }
             guard invitation.expiredAt >= Date() else {
-                throw Abort(.gone, reason: "Invitation expired")
+                throw APIError.business(.invitationExpired, message: "Invitation expired")
             }
             guard employeeEmails.contains(invitation.email.lowercased()) else {
-                throw Abort(.forbidden, reason: "This invitation belongs to another email")
+                throw APIError.business(.invitationEmailMismatch, message: "This invitation belongs to another email")
             }
             let newMembership = EmployeeSubsidiary(
                 employeeId: employeeId,
@@ -191,13 +191,13 @@ struct InvitationController: RouteCollection {
     @Sendable
     func rejectInvitation(_ req: Request) async throws -> DefaultResponse {
         guard let invitationCic = req.parameters.get("invitationCic") else {
-            throw Abort(.badRequest, reason: "Missing invitationCic")
+            throw APIError.business(.invalidRequest, message: "Missing invitationCic")
         }
 
         // El empleado autenticado rechaza la invitación enviada a su email.
         let baseToken = try await req.jwt.selfflorshop.verifyBaseToken()
         guard let employee = try await Employee.findEmployee(employeeCic: baseToken.sub.value, on: req.db) else {
-            throw Abort(.badRequest, reason: "Employee not found")
+            throw APIError.business(.employeeNotFound, message: "Employee not found")
         }
         let employeeId = try employee.requireID()
         try await employee.$identities.load(on: req.db)
@@ -207,13 +207,13 @@ struct InvitationController: RouteCollection {
             guard let invitation = try await Invitation.query(on: transaction)
                 .filter(\.$invitationCic == invitationCic)
                 .first() else {
-                throw Abort(.notFound, reason: "Invitation not found")
+                throw APIError.business(.invitationNotFound, message: "Invitation not found")
             }
             guard invitation.status == .pending else {
-                throw Abort(.conflict, reason: "Invitation is not pending")
+                throw APIError.business(.invitationNotPending, message: "Invitation is not pending")
             }
             guard employeeEmails.contains(invitation.email.lowercased()) else {
-                throw Abort(.forbidden, reason: "This invitation belongs to another email")
+                throw APIError.business(.invitationEmailMismatch, message: "This invitation belongs to another email")
             }
 
             invitation.$invitedEmployee.id = employeeId
@@ -229,7 +229,7 @@ struct InvitationController: RouteCollection {
     @Sendable
     func revokeInvitation(_ req: Request) async throws -> DefaultResponse {
         guard let invitationCic = req.parameters.get("invitationCic") else {
-            throw Abort(.badRequest, reason: "Missing invitationCic")
+            throw APIError.business(.invalidRequest, message: "Missing invitationCic")
         }
 
         let scopedToken = try await req.jwt.selfflorshop.verifyScopedToken()
@@ -237,7 +237,7 @@ struct InvitationController: RouteCollection {
             subsidiaryCic: scopedToken.subsidiaryCic,
             on: req.db
         ) else {
-            throw Abort(.badRequest, reason: "subsidiary not found")
+            throw APIError.business(.subsidiaryNotFound, message: "subsidiary not found")
         }
 
         // Solo el owner de la compañía o un empleado con addEmployees puede revocar.
@@ -249,7 +249,7 @@ struct InvitationController: RouteCollection {
         )
         let canAddEmployees = authorization.permissions.contains(.addEmployees)
         guard isOwner || canAddEmployees else {
-            throw Abort(.forbidden, reason: "El usuario no tiene permiso para revocar invitaciones")
+            throw APIError.auth(.permissionDenied, message: "El usuario no tiene permiso para revocar invitaciones")
         }
 
         let subsidiaryId = try subsidiary.requireID()
@@ -257,13 +257,13 @@ struct InvitationController: RouteCollection {
             guard let invitation = try await Invitation.query(on: transaction)
                 .filter(\.$invitationCic == invitationCic)
                 .first() else {
-                throw Abort(.notFound, reason: "Invitation not found")
+                throw APIError.business(.invitationNotFound, message: "Invitation not found")
             }
             guard invitation.$subsidiary.id == subsidiaryId else {
-                throw Abort(.notFound, reason: "Invitation not found for this subsidiary")
+                throw APIError.business(.invitationNotFound, message: "Invitation not found for this subsidiary")
             }
             guard invitation.status == .pending else {
-                throw Abort(.conflict, reason: "Invitation is not pending")
+                throw APIError.business(.invitationNotPending, message: "Invitation is not pending")
             }
 
             invitation.status = .revoked
@@ -277,7 +277,7 @@ struct InvitationController: RouteCollection {
         guard let subscription = try await Subscription.firstCurrent(companyCic: companyCic, on: db),
               let plan = try await Plan.getPlan(planCic: subscription.plan.planCic, on: db),
               let maxEmployees = plan.features.first(where: { $0.key == .maxEmployees })?.valueInt else {
-            throw Abort(.forbidden, reason: "No se encontró el límite de empleados del plan")
+            throw InternalServerError("No se encontró el límite de empleados del plan")
         }
 
         let activeEmployees = try await EmployeeSubsidiary.activeCount(
@@ -290,7 +290,7 @@ struct InvitationController: RouteCollection {
         )
 
         guard activeEmployees + pendingInvitations < maxEmployees else {
-            throw Abort(.forbidden, reason: "Se alcanzó el límite de empleados del plan")
+            throw APIError.business(.employeeLimitReached, message: "Se alcanzó el límite de empleados del plan")
         }
     }
 }

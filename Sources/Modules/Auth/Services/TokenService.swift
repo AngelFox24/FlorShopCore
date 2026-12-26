@@ -19,7 +19,7 @@ struct TokenService {
     }
     static func generateInternalServiceToken(for service: InternalService, req: Request) async throws -> InternalTokenResponse {
         guard let iss = Environment.get(EnvironmentVariables.florShopJwtIssuer.rawValue) else {
-            throw Abort(.internalServerError, reason: "JWT_ISSUER not configured")
+            throw InternalServerError("JWT_ISSUER not configured")
         }
         let now = Date()
         let exp = now.addingTimeInterval(1200) // 20 minutos
@@ -36,7 +36,7 @@ struct TokenService {
     }
     static func generateInternalServiceToken(for service: InternalService, app: Application) async throws -> InternalTokenResponse {
         guard let iss = Environment.get(EnvironmentVariables.florShopJwtIssuer.rawValue) else {
-            throw Abort(.internalServerError, reason: "JWT_ISSUER not configured")
+            throw InternalServerError("JWT_ISSUER not configured")
         }
         let now = Date()
         let exp = now.addingTimeInterval(1200) // 20 minutos
@@ -58,7 +58,7 @@ struct TokenService {
         guard let aud = Environment.get(EnvironmentVariables.florShopJwtAudience.rawValue),
               let iss = Environment.get(EnvironmentVariables.florShopJwtIssuer.rawValue)
         else {
-            throw Abort(.internalServerError, reason: "JWT_AUDIENCE or JWT_ISSUER not configured")
+            throw InternalServerError("JWT_AUDIENCE or JWT_ISSUER not configured")
         }
         let now = Date()
         let exp = now.addingTimeInterval(3600) // 1 hora

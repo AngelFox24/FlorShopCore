@@ -32,14 +32,14 @@ struct PlatformAppConfigController: RouteCollection {
     func getByPlatform(req: Request) async throws -> AppConfigDTO {
         guard let platform: String = req.query["platform"],
               let platformEnum = Platform(rawValue: platform) else {
-            throw Abort(.badRequest)
+            throw APIError.business(.unsupportedPlatform, message: "Unsupported or missing platform")
         }
         
         guard let config = try await PlatformAppConfig.query(on: req.db)
             .filter(PlatformAppConfig.self, \.$platform == platformEnum)
             .first()
         else {
-            throw Abort(.notFound)
+            throw APIError.business(.appConfigNotFound, message: "App config not found")
         }
         
         return config.toDTO()
@@ -51,7 +51,7 @@ struct PlatformAppConfigController: RouteCollection {
               let id = UUID(uuidString: idS),
               let config = try await PlatformAppConfig.find(id, on: req.db)
         else {
-            throw Abort(.notFound)
+            throw APIError.business(.appConfigNotFound, message: "App config not found")
         }
         
         let dto = try req.content.decode(AppConfigDTO.self)

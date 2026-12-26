@@ -1,6 +1,7 @@
 import Fluent
 import Vapor
 import FlorShopAuthClient
+import FlorShopDTOs
 import FlorShopNetworking
 
 struct Test: RouteCollection {
@@ -11,7 +12,7 @@ struct Test: RouteCollection {
     @Sendable
     func test(req: Request) async throws -> Response {
         guard let payload = req.scopedTokenPayload else {
-            throw Abort(.unauthorized, reason: "No se encontró el scoped token validado")
+            throw ServerAuthErrorCode.scopedTokenMissing
         }
         print("✅ Token válido para \(payload.companyCic), userCic: \(payload.sub.value)")
         return Response(status: .ok, body: .init(stringLiteral: "✅ Token válido para \(payload.companyCic), userCic: \(payload.sub.value)"))

@@ -60,15 +60,15 @@ struct AuthCompanyController: RouteCollection {
     @Sendable
     func getUserCompany(_ req: Request) async throws -> CompanyResponseDTO {
         guard let companyCic = try? req.query.get(String.self, at: "companyCic") else {
-            throw Abort(.badRequest, reason: "Must specify a companyCic id")
+            throw APIError.business(.invalidRequest, message: "Must specify a companyCic id")
         }
         guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
-            throw Abort(.unauthorized, reason: "Missing user token")
+            throw ServerAuthErrorCode.baseTokenMissing
         }
         let _ = try await req.jwt.selfflorshop.verify()
         let baseToken = try await req.jwt.selfflorshop.verifyBaseToken(baseTokenStr)
         guard let company = try await Company.getCompany(companyCic: companyCic, employeeCic: baseToken.sub.value, on: req.db) else {
-            throw Abort(.notFound, reason: "Company not found")
+            throw APIError.business(.companyNotFound, message: "Company not found")
         }
         return try await company.toDTO(employeeCic: baseToken.sub.value, on: req.db)
     }
@@ -79,10 +79,10 @@ struct AuthCompanyController: RouteCollection {
         let scopedToken = try await req.jwt.selfflorshop.verifyScopedToken()
         let companyDTO = try req.content.decode(CompanyServerDTO.self)
         guard try await !Company.companyNameExist(name: companyDTO.companyName, on: req.db) else {
-            throw Abort(.badRequest, reason: "Company name already exist")
+            throw APIError.business(.companyNameAlreadyExists, message: "Company name already exist")
         }
         guard let company = try await Company.findCompany(companyCic: scopedToken.companyCic, on: req.db) else {
-            throw Abort(.badRequest, reason: "Company not found")
+            throw APIError.business(.companyNotFound, message: "Company not found")
         }
         company.name = companyDTO.companyName
         try await company.save(on: req.db)
@@ -96,10 +96,10 @@ struct AuthCompanyController: RouteCollection {
         //TODO: Validate Payment
         let employeeSubsidiary = try await req.db.transaction { transaction -> EmployeeSubsidiary in
             guard let user: Employee = try await Employee.findEmployee(employeeCic: payload.sub.value, on: transaction) else {
-                throw Abort(.badRequest, reason: "User not exist")
+                throw APIError.business(.employeeNotFound, message: "User not exist")
             }
             guard let userId = user.id else {
-                throw Abort(.internalServerError, reason: "Failed to generate Id for user")
+                throw InternalServerError("Failed to generate Id for user")
             }
             //user want to create a new company
             let newCompany = try await companyManipulation.saveCompany(
@@ -109,7 +109,7 @@ struct AuthCompanyController: RouteCollection {
                 on: transaction
             )
             guard let companyId = newCompany.id else {
-                throw Abort(.internalServerError, reason: "Failed to generate id for new company")
+                throw InternalServerError("Failed to generate id for new company")
             }
             let newSubsidiary = try await companyManipulation.saveSubsidiary(
                 name: registerDTO.subsidiary.name,
@@ -119,7 +119,7 @@ struct AuthCompanyController: RouteCollection {
                 on: transaction
             )
             guard let subsidiaryId = newSubsidiary.id else {
-                throw Abort(.internalServerError, reason: "Failed to generate id for new subsidiary")
+                throw InternalServerError("Failed to generate id for new subsidiary")
             }
             let employeeSubsidiary = try await companyManipulation.assignEmployeeToSubsidiary(
                 employeeId: userId,

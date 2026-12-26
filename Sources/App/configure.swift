@@ -7,6 +7,7 @@ public func configure(_ app: Application) async throws {
     app.http.server.configuration.hostname = app.getHostname()
     app.http.server.configuration.port = app.getPort()
     app.configLogger()
+    app.configureErrorHandling()
     try await app.setSignature()
     app.setVendorVerficationIdentifiers()
     app.setJsonDecoder()

@@ -37,13 +37,14 @@ struct OrderController: RouteCollection {
     }
     
     private func authorizeBilling(request: Request, companyCic: String) throws {
-        guard let payload = request.scopedTokenPayload,
-              payload.companyCic == companyCic else {
-            throw Abort(.forbidden, reason: "El scoped token no pertenece a la compañía")
+        guard let payload = request.scopedTokenPayload else {
+            throw ServerAuthErrorCode.scopedTokenMissing
         }
-
+        guard payload.companyCic == companyCic else {
+            throw APIError.auth(.scopedTokenCompanyMismatch, message: "El scoped token no pertenece a la compañía")
+        }
         guard payload.isOwner || request.authorizationContext?.has(.manageBilling) == true else {
-            throw Abort(.forbidden, reason: "No tienes permiso para administrar la facturación")
+            throw APIError.auth(.permissionDenied, message: "No tienes permiso para administrar la facturación")
         }
     }
 
@@ -57,38 +58,38 @@ struct OrderController: RouteCollection {
         let response: UUID? = try await req.db.transaction { tx -> UUID? in
             var suscriptionEventId: UUID? = nil
             guard let plan = try await Plan.getActivePlan(planCic: dto.planCic, on: tx) else {
-                throw Abort(.notFound, reason: "Plan don't exist")
+                throw APIError.business(.planNotFound, message: "Plan don't exist")
             }
             guard plan.price == 0 else {
-                throw Abort(.conflict, reason: "Plan is not a founder")
+                throw APIError.business(.planNotFounder, message: "Plan is not a founder")
             }
             guard let planId = plan.id else {
-                throw Abort(.internalServerError, reason: "Plan id not generated")
+                throw InternalServerError("Plan id not generated")
             }
             let currentSus = try await Subscription.firstCurrent(companyCic: dto.companyCic, on: tx)
             switch try SuscriptionHelper.evaluateIntention(suscription: currentSus, newPlan: plan) {
             case .renew(let suscription):
                 guard let newEndDate = Calendar.current.date(byAdding: .day, value: plan.interval.daysToAdd, to: suscription.endAt) else {
-                    throw Abort(.internalServerError, reason: "No se pudo calcular la fecha de expiración de la suscripción")
+                    throw InternalServerError("No se pudo calcular la fecha de expiración de la suscripción")
                 }
                 suscription.endAt = newEndDate
                 try await suscription.save(on: tx)
                 guard let currentSusId = suscription.id else {
-                    throw Abort(.internalServerError, reason: "Suscription no tiene un ID")
+                    throw InternalServerError("Suscription no tiene un ID")
                 }
                 suscriptionEventId = currentSusId
             case .new:
                 //TODO: Usar internal token + userCic
                 let employeeOwnedCompanies = try await Company.companiesOwnedBy(employeeCic: baseTokenPayload.sub.value, on: tx)
                 if let _ = try await Subscription.getFounderSubscription(employeeCompanies: employeeOwnedCompanies, on: tx) {
-                    throw Abort(.internalServerError, reason: "User already has a founder suscription in another company")
+                    throw APIError.business(.founderPlanAlreadyUsed, message: "User already has a founder suscription in another company")
                 }
                 try await plan.$features.load(on: tx)
                 let maxFounder: PlanFeature? = plan.features.filter { $0.key == .maxFounders } .first
                 guard let features = maxFounder,
                       let currentAvailable = features.valueInt,
                       currentAvailable > 0 else {
-                    throw Abort(.badRequest, reason: "Plan is not available")
+                    throw APIError.business(.planNotAvailable, message: "Plan is not available")
                 }
                 features.valueInt = currentAvailable - 1
                 if currentAvailable - 1 <= 0 {
@@ -98,10 +99,10 @@ struct OrderController: RouteCollection {
                 try await features.save(on: tx)
                 let startAt = Date()
                 guard let endAt = Calendar.current.date(byAdding: .day, value: plan.interval.daysToAdd, to: startAt) else {
-                    throw Abort(.internalServerError, reason: "No se pudo calcular la fecha de expiración de la suscripción")
+                    throw InternalServerError("No se pudo calcular la fecha de expiración de la suscripción")
                 }
                 guard let company = try await Company.findCompany(companyCic: dto.companyCic, on: tx) else {
-                    throw Abort(.notFound, reason: "Company not founf")
+                    throw APIError.business(.companyNotFound, message: "Company not founf")
                 }
                 let newSuscription = Subscription(
                     subscriptionCic: UUID().uuidString,
@@ -114,13 +115,13 @@ struct OrderController: RouteCollection {
                 )
                 try await newSuscription.save(on: tx)
                 guard let currentSusId = newSuscription.id else {
-                    throw Abort(.internalServerError, reason: "Suscription no tiene un ID")
+                    throw InternalServerError("Suscription no tiene un ID")
                 }
                 suscriptionEventId = currentSusId
             case .upgrade:
-                throw Abort(.badRequest, reason: "No puedes actualizar a un plan más alto por este medio")
+                throw APIError.business(.planUpgradeNotAllowed, message: "No puedes actualizar a un plan más alto por este medio")
             case .downgrade:
-                throw Abort(.badRequest, reason: "No se permite bajar a un plan fundador luego de un plan de pago")
+                throw APIError.business(.planDowngradeNotAllowed, message: "No se permite bajar a un plan fundador luego de un plan de pago")
             }
             return suscriptionEventId
         }
@@ -131,7 +132,7 @@ struct OrderController: RouteCollection {
     func createOrder(_ req: Request) async throws -> CreateOrderResponse {
         let _ = try await req.jwt.selfflorshop.verify()//Internal Token
         guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
-            throw Abort(.unauthorized, reason: "Missing user token")
+            throw ServerAuthErrorCode.baseTokenMissing
         }
         print("[OrderController] BaseToken: \(baseTokenStr)")
         let baseToken: BaseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken(baseTokenStr)
@@ -142,16 +143,16 @@ struct OrderController: RouteCollection {
                 .filter(\.$employeeCic == baseToken.sub.value)
                 .with(\.$identities)
                 .first() else {
-                throw Abort(.badRequest, reason: "Employee not exist")
+                throw APIError.business(.employeeNotFound, message: "Employee not exist")
             }
             let firstName = employee.name
             let phoneNumber = employee.phoneNumber
             guard let email = employee.identities.first?.email else {
-                throw Abort(.badRequest, reason: "Employee don't have an email")
+                throw APIError.business(.employeeEmailMissing, message: "Employee don't have an email")
             }
             let currentSus = try await Subscription.firstCurrent(companyCic: dto.companyCic, on: tx)
             guard let plan = try await Plan.getPlan(planCic: dto.planCic, on: tx) else {
-                throw Abort(.notFound, reason: "Plan not exist")
+                throw APIError.business(.planNotFound, message: "Plan not exist")
             }
             let prorated: Bool
             let proratedPrice: Int
@@ -159,7 +160,7 @@ struct OrderController: RouteCollection {
                 let daysRemaining = Calendar.current.dateComponents([.day], from: Date(), to: currentSus.endAt).day ?? 0
                 if currentSus.plan.price == plan.price {
                     guard daysRemaining >= 0 && daysRemaining <= 5 else {
-                        throw Abort(.internalServerError, reason: "Para renovar son necesarios 5 dias de antelación antes de la fecha de vencimiento")
+                        throw APIError.business(.subscriptionRenewalNotAllowed, message: "Para renovar son necesarios 5 dias de antelación antes de la fecha de vencimiento")
                     }
                     proratedPrice = plan.price
                     prorated = false
@@ -177,12 +178,12 @@ struct OrderController: RouteCollection {
                     //TODO: XD osea nunca va a poder bajar a un plan menor ?
                     //TODO: Meterlo en funciona para saber si es renovacion, upgrade, downgrade
 //                    guard daysRemaining >= 0 && daysRemaining <= 5 else {
-//                        throw Abort(.internalServerError, reason: "Para renovar son necesarios 5 dias de antelación antes de la fecha de vencimiento")
+//                        throw APIError.business(.subscriptionRenewalNotAllowed, message: "Para renovar son necesarios 5 dias de antelación antes de la fecha de vencimiento")
 //                    }
 //                    prorated = false
 //                    proratedPrice = plan.price
                     //TODO: Actualmente no soportado, falta concretar logica
-                    throw Abort(.conflict, reason: "Plan is not available")
+                    throw APIError.business(.planNotAvailable, message: "Plan is not available")
                 }
             } else {
                 proratedPrice = plan.price
@@ -211,13 +212,13 @@ struct OrderController: RouteCollection {
             )
             let response: CCreateOrderResponse = try await culqiProvider.createOrder(request: request)
             if let paymentOld = try await Payment.find(culqiOrder: response.id, on: tx) {
-                throw Abort(.internalServerError, reason: "Culqi order already exist for payment with cic: \(paymentOld.paymentCic)")
+                throw APIError.business(.paymentOrderAlreadyExists, message: "Culqi order already exist for payment with cic: \(paymentOld.paymentCic)")
             }
             guard let company = try await Company.findCompany(companyCic: dto.companyCic, on: tx) else {
-                throw Abort(.notFound, reason: "Company not found")
+                throw APIError.business(.companyNotFound, message: "Company not found")
             }
             guard let payerEmployee = try await Employee.findEmployee(employeeCic: baseToken.sub.value, on: tx) else {
-                throw Abort(.notFound, reason: "Employee not found")
+                throw APIError.business(.employeeNotFound, message: "Employee not found")
             }
             let payment = Payment(
                 paymentCic: paymentCic,
@@ -319,14 +320,14 @@ struct SuscriptionHelper {
             let daysRemaining = Calendar.current.dateComponents([.day], from: Date(), to: suscription.endAt).day ?? 0
             if suscription.plan.price == newPlan.price {
                 guard daysRemaining >= 0 && daysRemaining <= 5 else {
-                    throw Abort(.internalServerError, reason: "Para renovar son necesarios 5 dias de antelación antes de la fecha de vencimiento")
+                    throw APIError.business(.subscriptionRenewalNotAllowed, message: "Para renovar son necesarios 5 dias de antelación antes de la fecha de vencimiento")
                 }
                 return .renew(suscription: suscription)
             } else if suscription.plan.price < newPlan.price { //Quiere mejorar el plan por uno mas caro
                 return .upgrade(suscription: suscription)
             } else { //Quiere empeorar el plan por uno menor
                 guard daysRemaining >= 0 && daysRemaining <= 5 else {
-                    throw Abort(.internalServerError, reason: "Para renovar son necesarios 5 dias de antelación antes de la fecha de vencimiento")
+                    throw APIError.business(.subscriptionRenewalNotAllowed, message: "Para renovar son necesarios 5 dias de antelación antes de la fecha de vencimiento")
                 }
                 return .downgrade(suscription: suscription)
             }

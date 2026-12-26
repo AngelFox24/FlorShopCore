@@ -9,7 +9,7 @@ struct BillingAuthProvider {
             employeeCic: employeeCic,
             on: req.db
         ) else {
-            throw Abort(.notFound, reason: "Company not found")
+            throw APIError.business(.companyNotFound, message: "Company not found")
         }
         return try await company.toDTO(employeeCic: employeeCic, on: req.db)
     }

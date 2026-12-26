@@ -29,7 +29,7 @@ struct EmployeeController: RouteCollection {
         let lastName = form.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
         //TODO: agregar validacion para aceptar invitacion
         guard !firstName.isEmpty, !lastName.isEmpty else {
-            throw Abort(.badRequest, reason: "El nombre y apellido son obligatorios")
+            throw APIError.business(.employeeNameRequired, message: "El nombre y apellido son obligatorios")
         }
 
         let baseToken = try await req.db.transaction { transaction async throws -> String in
@@ -43,7 +43,7 @@ struct EmployeeController: RouteCollection {
                 .filter(\.$providerId == authorizationCode.providerId)
                 .first()
             guard existingIdentity == nil else {
-                throw Abort(.conflict, reason: "Esta identidad ya está asociada a un empleado")
+                throw APIError.business(.employeeIdentityAlreadyLinked, message: "Esta identidad ya está asociada a un empleado")
             }
 
             let employee = Employee(
@@ -73,33 +73,33 @@ struct EmployeeController: RouteCollection {
     @Sendable
     func save(req: Request) async throws -> DefaultResponse {
         guard let payload = req.scopedTokenPayload else {
-            throw Abort(.unauthorized, reason: "No se encontró el scoped token validado")
+            throw ServerAuthErrorCode.scopedTokenMissing
         }
         print("[EmployeeController] autorization success")
         let employeeDTO = try req.content.decode(EmployeeServerDTO.self)
         print("[EmployeeController] decode success")
         if employeeDTO.employeeCic != nil {
             guard req.authorizationContext?.has(.editEmployees) == true else {
-                throw Abort(.forbidden, reason: "El usuario no tiene permiso para editar empleados")
+                throw APIError.auth(.permissionDenied, message: "El usuario no tiene permiso para editar empleados")
             }
         }
         let responseString: String = try await req.db.transaction { transaction -> String in
             guard let subsidiaryEntity = try await Subsidiary.findSubsidiary(subsidiaryCic: payload.subsidiaryCic, on: transaction) else {
-                throw Abort(.badRequest, reason: "La subsidiaria no existe")
+                throw APIError.business(.subsidiaryNotFound, message: "La subsidiaria no existe")
             }
             guard let rolEntity = try await Role.find(roleCic: employeeDTO.roleCic, on: transaction) else {
-                throw Abort(.badRequest, reason: "El rol no existe")
+                throw APIError.business(.roleNotFound, message: "El rol no existe")
             }
             if let employeeCic = employeeDTO.employeeCic {//Tiene la intension de actualizar empleado
                 //Update
                 var result = "Don't updated"
                 guard let employee = try await Employee.findEmployee(employeeCic: employeeCic, subsidiaryCic: payload.subsidiaryCic, on: transaction) else {
-                    throw Abort(.badRequest, reason: "El producto no existe para ser actualizado")
+                    throw APIError.business(.employeeNotFound, message: "El producto no existe para ser actualizado")
                 }
                 if !employeeDTO.isMainEqual(to: employee) {
                     if employee.name != employeeDTO.name || employee.lastName != employeeDTO.lastName {
                         guard try await !employeeFullNameExist(employeeDTO: employeeDTO, db: transaction) else {
-                            throw Abort(.badRequest, reason: "El nombre y apellido del empleado ya existe")
+                            throw APIError.business(.employeeNameAlreadyExists, message: "El nombre y apellido del empleado ya existe")
                         }
                         employee.name = employeeDTO.name
                         employee.lastName = employeeDTO.lastName
@@ -114,7 +114,7 @@ struct EmployeeController: RouteCollection {
                     subsidiaryCic: payload.subsidiaryCic,
                     on: transaction
                 ) else {
-                    throw Abort(.badRequest, reason: "EmployeeSubsidiary no existe")
+                    throw APIError.business(.employeeSubsidiaryNotFound, message: "EmployeeSubsidiary no existe")
                 }
                 if !employeeDTO.isChildEqual(to: employeeSubsidiary) {
                     //TODO: Segregate this in a function
@@ -128,7 +128,7 @@ struct EmployeeController: RouteCollection {
                 //TODO: Validar que el email debe ser solo del employee segun FlorShopAuth
                 //TODO: Si manda nulo el employeeCic y ya existe ese employeeCic entonces hay que permitir que lo actualize
                 guard try await !employeeFullNameExist(employeeDTO: employeeDTO, db: transaction) else {
-                    throw Abort(.badRequest, reason: "El nombre y apellido del empleado ya existe")
+                    throw APIError.business(.employeeNameAlreadyExists, message: "El nombre y apellido del empleado ya existe")
                 }
                 let employeeNew = Employee(
                     employeeCic: payload.sub.value,
@@ -139,7 +139,7 @@ struct EmployeeController: RouteCollection {
                 )
                 try await employeeNew.save(on: transaction)
                 guard let employeeId = employeeNew.id else {
-                    throw Abort(.internalServerError, reason: "Employee id no encontrado")
+                    throw InternalServerError("Employee id no encontrado")
                 }
                 let newEmployeeSubsidiary = EmployeeSubsidiary(
                     employeeId: employeeId,

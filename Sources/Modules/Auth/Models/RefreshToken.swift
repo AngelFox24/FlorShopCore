@@ -50,8 +50,8 @@ extension RefreshToken {
     
 extension RefreshToken {
     func validate() throws {
-        guard !revoked else { throw Abort(.forbidden, reason: "Refresh token has been revoked.") }
-        guard expiresAt > Date() else { throw Abort(.forbidden, reason: "Refresh token has expired.") }
+        guard !revoked else { throw APIError.auth(.refreshTokenRevoked, message: "Refresh token has been revoked.") }
+        guard expiresAt > Date() else { throw APIError.auth(.refreshTokenExpired, message: "Refresh token has expired.") }
     }
 
     func isValid() -> Bool { !revoked && expiresAt > Date() }

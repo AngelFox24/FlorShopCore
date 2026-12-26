@@ -19,7 +19,7 @@ struct RoleController: RouteCollection {
             subsidiaryCic: scopedToken.subsidiaryCic,
             on: req.db
         ) else {
-            throw Abort(.forbidden, reason: "El usuario no pertenece a esta subsidiaria")
+            throw APIError.auth(.permissionDenied, message: "El usuario no pertenece a esta subsidiaria")
         }
 
         let currentRole = try await userSubsidiary.$role.get(on: req.db)
@@ -32,14 +32,14 @@ struct RoleController: RouteCollection {
             || currentRolePermissions.contains { $0.permission.key == .manageRoles }
 
         guard currentRole.isActive, canManageRoles else {
-            throw Abort(.forbidden, reason: "El usuario no tiene permiso para administrar roles")
+            throw APIError.auth(.permissionDenied, message: "El usuario no tiene permiso para administrar roles")
         }
 
         let subsidiaryId = userSubsidiary.$subsidiary.id
         let normalizedRoleName = request.roleName.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !normalizedRoleName.isEmpty else {
-            throw Abort(.badRequest, reason: "El nombre del rol no puede estar vacío")
+            throw APIError.business(.roleNameRequired, message: "El nombre del rol no puede estar vacío")
         }
 
         let role: Role
@@ -50,15 +50,15 @@ struct RoleController: RouteCollection {
                 .filter(\.$roleCic == roleCic)
                 .filter(\.$subsidiary.$id == subsidiaryId)
                 .first() else {
-                throw Abort(.notFound, reason: "El rol no existe en esta subsidiaria")
+                throw APIError.business(.roleNotFound, message: "El rol no existe en esta subsidiaria")
             }
 
             guard !existingRole.isSystemRole else {
-                throw Abort(.forbidden, reason: "Los roles del sistema no se pueden editar")
+                throw APIError.business(.systemRoleNotEditable, message: "Los roles del sistema no se pueden editar")
             }
 
             guard normalizedRoleName.lowercased() != "owner" else {
-                throw Abort(.badRequest, reason: "No se puede utilizar el nombre owner")
+                throw APIError.business(.roleOwnerReserved, message: "No se puede utilizar el nombre owner")
             }
 
             existingRole.roleName = normalizedRoleName
@@ -73,7 +73,7 @@ struct RoleController: RouteCollection {
                 .delete()
         } else {
             guard normalizedRoleName.lowercased() != "owner" else {
-                throw Abort(.badRequest, reason: "No se puede crear otro rol owner")
+                throw APIError.business(.roleOwnerReserved, message: "No se puede crear otro rol owner")
             }
 
             let newRole = Role(

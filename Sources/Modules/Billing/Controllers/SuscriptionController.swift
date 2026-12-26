@@ -13,14 +13,14 @@ struct SuscriptionController: RouteCollection {
         let _ = try await req.jwt.selfflorshop.verify()
 
         guard let subscriptionCic = try? req.query.get(String.self, at: "subscriptionCic") else {
-            throw Abort(.badRequest, reason: "Must specify a subscriptionCic")
+            throw APIError.business(.invalidRequest, message: "Must specify a subscriptionCic")
         }
 
         guard let suscription = try await Subscription.query(on: req.db)
             .filter(Subscription.self, \.$subscriptionCic == subscriptionCic)
             .with(\.$plan)
             .first() else {
-            throw Abort(.notFound, reason: "subscriptionCic not found")
+            throw APIError.business(.subscriptionNotFound, message: "subscriptionCic not found")
         }
 
         return suscription.toDTO()

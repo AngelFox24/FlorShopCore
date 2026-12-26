@@ -18,7 +18,7 @@ struct EmployeeRegistrationController: RouteCollection {
         let lastName = form.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !firstName.isEmpty, !lastName.isEmpty else {
-            throw Abort(.badRequest, reason: "El nombre y apellido son obligatorios")
+            throw APIError.business(.employeeNameRequired, message: "El nombre y apellido son obligatorios")
         }
 
         let baseToken = try await req.db.transaction { transaction async throws -> String in
@@ -32,7 +32,7 @@ struct EmployeeRegistrationController: RouteCollection {
                 .filter(\.$providerId == authorizationCode.providerId)
                 .first()
             guard existingIdentity == nil else {
-                throw Abort(.conflict, reason: "Esta identidad ya está asociada a un empleado")
+                throw APIError.business(.employeeIdentityAlreadyLinked, message: "Esta identidad ya está asociada a un empleado")
             }
 
             let employee = Employee(

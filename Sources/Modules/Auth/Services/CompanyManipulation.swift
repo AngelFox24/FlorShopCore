@@ -5,7 +5,7 @@ import FlorShopDTOs
 struct CompanyManipulation {
     func getWorkedCompanies(employeeCic: String, db: any Database) async throws -> [CompanyResponseDTO] {
         guard let employee = try await Employee.findEmployee(employeeCic: employeeCic, on: db) else {
-            throw Abort(.notFound, reason: "Employee not found")
+            throw APIError.business(.employeeNotFound, message: "Employee not found")
         }
         let companies = try await EmployeeSubsidiary.findWorkedCompanies(employeeCic: employee.employeeCic, on: db)
         return companies.map {
@@ -32,7 +32,7 @@ struct CompanyManipulation {
 
     func saveSubsidiary(name: String, companyId: UUID, isActive: Bool, imageUrl: String?, on db: any Database) async throws -> Subsidiary {
         guard try await !Subsidiary.subsidiaryExist(name: name, companyId: companyId, on: db) else {
-            throw Abort(.badRequest, reason: "This name is already in use")
+            throw APIError.business(.subsidiaryNameAlreadyExists, message: "This name is already in use")
         }
         let newSubsidiary = Subsidiary(
             companyId: companyId,
@@ -58,7 +58,7 @@ struct CompanyManipulation {
                 .filter(\.$roleCic == roleCic)
                 .filter(\.$subsidiary.$id == subsidiaryId)
                 .first() else {
-                throw Abort(.badRequest, reason: "Role does not exist in this subsidiary")
+                throw APIError.business(.roleNotFound, message: "Role does not exist in this subsidiary")
             }
             role = existingRole
         } else {
@@ -72,13 +72,13 @@ struct CompanyManipulation {
             role = ownerRole
 
             guard let roleId = ownerRole.id else {
-                throw Abort(.internalServerError, reason: "Owner role id not found")
+                throw InternalServerError("Owner role id not found")
             }
 
             let permissions = try await Permission.query(on: db).all()
             for permission in permissions {
                 guard let permissionId = permission.id else {
-                    throw Abort(.internalServerError, reason: "Permission id not found")
+                    throw InternalServerError("Permission id not found")
                 }
                 try await RolePermission(roleId: roleId, permissionId: permissionId).save(on: db)
             }
@@ -115,7 +115,7 @@ struct CompanyManipulation {
         var response: [SubsidiaryResponseDTO] = []
         for subsidiary in subsidiaries {
             guard let employeeSubsidiary = subsidiary.employees.first else {
-                throw Abort(.internalServerError, reason: "User subsidiary relation not found")
+                throw InternalServerError("User subsidiary relation not found")
             }
             let role = try await employeeSubsidiary.$role.get(on: db)
             response.append(SubsidiaryResponseDTO(
@@ -148,7 +148,7 @@ struct CompanyManipulation {
         var response: [SubsidiaryResponseDTO] = []
         for subsidiary in subsidiaries {
             guard let invitation = subsidiary.invitations.first else {
-                throw Abort(.internalServerError, reason: "Invitation not found")
+                throw APIError.business(.invitationNotFound, message: "Invitation not found")
             }
             let role = try await invitation.$role.get(on: db)
             response.append(SubsidiaryResponseDTO(

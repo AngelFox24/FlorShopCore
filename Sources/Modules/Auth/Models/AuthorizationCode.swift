@@ -55,14 +55,14 @@ extension AuthorizationCode {
         guard let authorizationCode = try await query(on: db)
             .filter(\.$code == code)
             .first() else {
-            throw Abort(.unauthorized, reason: "Authorization code not found")
+            throw APIError.auth(.authorizationCodeNotFound, message: "Authorization code not found")
         }
         guard authorizationCode.expiredAt > Date() else {
             try await authorizationCode.delete(on: db)
-            throw Abort(.unauthorized, reason: "Authorization code expired")
+            throw APIError.auth(.authorizationCodeExpired, message: "Authorization code expired")
         }
         guard !authorizationCode.isExchanged else {
-            throw Abort(.unauthorized, reason: "Authorization code already exchanged")
+            throw APIError.auth(.authorizationCodeAlreadyExchanged, message: "Authorization code already exchanged")
         }
 
         authorizationCode.isExchanged = true
@@ -75,17 +75,17 @@ extension AuthorizationCode {
         guard let authorizationCode = try await query(on: db)
             .filter(\.$exchangeCode == exchangeCode)
             .first() else {
-            throw Abort(.unauthorized, reason: "Exchange code not found")
+            throw APIError.auth(.exchangeCodeNotFound, message: "Exchange code not found")
         }
         guard authorizationCode.exchangeExpiredAt > Date() else {
             try await authorizationCode.delete(on: db)
-            throw Abort(.unauthorized, reason: "Exchange code expired")
+            throw APIError.auth(.exchangeCodeExpired, message: "Exchange code expired")
         }
         guard authorizationCode.isExchanged else {
-            throw Abort(.unauthorized, reason: "Authorization code has not been exchanged")
+            throw APIError.auth(.exchangeCodeNotExchanged, message: "Authorization code has not been exchanged")
         }
         guard !authorizationCode.isUsedForRegistration else {
-            throw Abort(.unauthorized, reason: "Exchange code already used")
+            throw APIError.auth(.exchangeCodeAlreadyUsed, message: "Exchange code already used")
         }
 
         authorizationCode.isUsedForRegistration = true

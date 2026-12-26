@@ -29,14 +29,14 @@ struct ChargeController: RouteCollection {
         let _ = try await req.jwt.selfflorshop.verify()
 
         guard let suscriptionCic = try? req.query.get(String.self, at: "suscriptionCic") else {
-            throw Abort(.badRequest, reason: "Must specify a suscriptionCic")
+            throw APIError.business(.invalidRequest, message: "Must specify a suscriptionCic")
         }
 
         guard let suscription = try await Subscription.query(on: req.db)
             .filter(Subscription.self, \.$subscriptionCic == suscriptionCic)
             .with(\.$plan)
             .first() else {
-            throw Abort(.notFound, reason: "suscription not found")
+            throw APIError.business(.subscriptionNotFound, message: "suscription not found")
         }
 
         return suscription.toDTO()
@@ -47,17 +47,17 @@ struct ChargeController: RouteCollection {
     func createCharge(_ req: Request) async throws -> CreateChargeResponse {
         let _ = try await req.jwt.selfflorshop.verify()//Internal Token
         guard let baseTokenStr = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
-            throw Abort(.unauthorized, reason: "Missing user token")
+            throw ServerAuthErrorCode.baseTokenMissing
         }
         let baseToken: BaseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken()
         let dto = try req.content.decode(CreateChargeRequest.self)
         let response: OrderTransaction = try await req.db.transaction { tx -> OrderTransaction in
             //Guardamos el token del cargo
             guard let paymentDB = try await Payment.find(culqiOrder: dto.orderId, on: tx) else {
-                throw Abort(.internalServerError, reason: "Culqi order not found")
+                throw InternalServerError("Culqi order not found")
             }
             guard dto.paymentCic == paymentDB.paymentCic else {
-                throw Abort(.internalServerError, reason: "paymentCic is not equal")
+                throw APIError.business(.paymentDataMismatch, message: "paymentCic is not equal")
             }
             paymentDB.chargeStatus = .pending
             paymentDB.culqiCharge = dto.tokenId
@@ -66,7 +66,7 @@ struct ChargeController: RouteCollection {
                 .join(Employee.self, on: \Employee.$id == \EmployeeIdentity.$employee.$id)
                 .filter(Employee.self, \.$employeeCic == baseToken.sub.value)
                 .first() else {
-                throw Abort(.notFound, reason: "Employee not found")
+                throw APIError.business(.employeeNotFound, message: "Employee not found")
             }
             async let orderResponseAsync: CCreateOrderResponse = self.culqiProvider.getOrder(orderId: dto.orderId)
             let orderResponse = try await orderResponseAsync
@@ -76,23 +76,27 @@ struct ChargeController: RouteCollection {
                   let _ = metadata["planCic"],
                   let _ = metadata["paymentCic"],
                   let prorated = metadata["prorated"]?.getBool() else {
-                throw Abort(.notFound, reason: "Culqi order malformed")
+                throw APIError.business(.paymentOrderMalformed, message: "Culqi order malformed")
             }
             guard let paymentDB = try await Payment.find(culqiOrder: dto.orderId, on: tx) else {
-                throw Abort(.internalServerError, reason: "Culqi order not found")
+                throw InternalServerError("Culqi order not found")
             }
             try await paymentDB.$company.load(on: tx)
             try await paymentDB.$payerEmployee.load(on: tx)
             try await paymentDB.$plan.load(on: tx)
             //Small validation
             try self.validateConsistency(payment: paymentDB, orderResponse: orderResponse)
-            guard let scopedPayload = req.scopedTokenPayload,
-                  scopedPayload.companyCic == paymentDB.company.companyCic,
-                  scopedPayload.isOwner || req.authorizationContext?.has(.manageBilling) == true else {
-                throw Abort(.forbidden, reason: "No tienes permiso para administrar la facturación de esta compañía")
+            guard let scopedPayload = req.scopedTokenPayload else {
+                throw ServerAuthErrorCode.scopedTokenMissing
+            }
+            guard scopedPayload.companyCic == paymentDB.company.companyCic else {
+                throw APIError.auth(.scopedTokenCompanyMismatch, message: "El scoped token no pertenece a la compañía")
+            }
+            guard scopedPayload.isOwner || req.authorizationContext?.has(.manageBilling) == true else {
+                throw APIError.auth(.permissionDenied, message: "No tienes permiso para administrar la facturación de esta compañía")
             }
             guard employeeCic == baseToken.sub.value else {
-                throw Abort(.conflict, reason: "User cic not match")
+                throw APIError.business(.paymentDataMismatch, message: "User cic not match")
             }
             let request = CCreateChargeRequest(
                 amount: paymentDB.plan.price,
@@ -123,12 +127,12 @@ struct ChargeController: RouteCollection {
                         //Actualizar suscription agregandole mas dias
                         //TODO: Validar que solo en 5 dias antes de vencer se pueda renovar
                         guard let newEndDate = Calendar.current.date(byAdding: .day, value: paymentDB.plan.interval.daysToAdd, to: currentSus.endAt) else {
-                            throw Abort(.internalServerError, reason: "No se pudo calcular la fecha de expiración de la suscripción")
+                            throw InternalServerError("No se pudo calcular la fecha de expiración de la suscripción")
                         }
                         currentSus.endAt = newEndDate
                         try await currentSus.save(on: tx)
                         guard let currentSusId = currentSus.id else {
-                            throw Abort(.internalServerError, reason: "Suscription no tiene un ID")
+                            throw InternalServerError("Suscription no tiene un ID")
                         }
                         suscriptionId = currentSusId
                     }
@@ -165,7 +169,7 @@ struct ChargeController: RouteCollection {
     func startNewSuscription(payment: Payment, on db: any Database) async throws -> UUID {
         let startAt = Date()
         guard let endAt = Calendar.current.date(byAdding: .day, value: payment.plan.interval.daysToAdd, to: startAt) else {
-            throw Abort(.internalServerError, reason: "No se pudo calcular la fecha de expiración de la suscripción")
+            throw InternalServerError("No se pudo calcular la fecha de expiración de la suscripción")
         }
         let newSuscription = Subscription(
             subscriptionCic: UUID().uuidString,
@@ -185,40 +189,40 @@ struct ChargeController: RouteCollection {
               let planCic = metadata["planCic"],
               let paymentCic = metadata["paymentCic"],
               let prorated = metadata["prorated"] else {
-            throw Abort(.notFound, reason: "Culqi order malformed")
+            throw APIError.business(.paymentOrderMalformed, message: "Culqi order malformed")
         }
         guard payment.paymentCic == paymentCic else {
-            throw Abort(.conflict, reason: "paymentCic not match")
+            throw APIError.business(.paymentDataMismatch, message: "paymentCic not match")
         }
         guard payment.payerEmployee.employeeCic == employeeCic else {
-            throw Abort(.conflict, reason: "userCic not match")
+            throw APIError.business(.paymentDataMismatch, message: "userCic not match")
         }
         guard payment.company.companyCic == companyCic else {
-            throw Abort(.conflict, reason: "companyCic not match")
+            throw APIError.business(.paymentDataMismatch, message: "companyCic not match")
         }
         guard payment.plan.planCic == planCic else {
-            throw Abort(.conflict, reason: "planCic not match")
+            throw APIError.business(.paymentDataMismatch, message: "planCic not match")
         }
         guard payment.plan.currency.rawValue == orderResponse.currencyCode else {
-            throw Abort(.conflict, reason: "currencyCode not match")
+            throw APIError.business(.paymentDataMismatch, message: "currencyCode not match")
         }
         guard orderResponse.state == "pending" else {
-            throw Abort(.conflict, reason: "currency order response is not pending")
+            throw APIError.business(.paymentNotPending, message: "currency order response is not pending")
         }
         guard payment.status == .pending else {
-            throw Abort(.conflict, reason: "payment general status is not pending")
+            throw APIError.business(.paymentNotPending, message: "payment general status is not pending")
         }
         guard payment.orderStatus == .pending else {
-            throw Abort(.conflict, reason: "payment order status is not pending")
+            throw APIError.business(.paymentNotPending, message: "payment order status is not pending")
         }
         guard payment.chargeStatus != .paid else {
-            throw Abort(.conflict, reason: "chargeStatus is paid")
+            throw APIError.business(.paymentAlreadyPaid, message: "chargeStatus is paid")
         }
         guard let _ = prorated.getBool() else {
-            throw Abort(.conflict, reason: "prorated is not boolean")
+            throw APIError.business(.paymentOrderMalformed, message: "prorated is not boolean")
         }
         guard payment.amount == orderResponse.amount else {
-            throw Abort(.conflict, reason: "payment amount is not equal")
+            throw APIError.business(.paymentDataMismatch, message: "payment amount is not equal")
         }
     }
 }

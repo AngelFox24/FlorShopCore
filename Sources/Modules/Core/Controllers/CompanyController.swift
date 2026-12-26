@@ -17,10 +17,10 @@ struct CompanyController: RouteCollection {
     @Sendable
     func save(req: Request) async throws -> DefaultResponse {
         guard let payload = req.scopedTokenPayload else {
-            throw Abort(.unauthorized, reason: "No se encontró el scoped token validado")
+            throw ServerAuthErrorCode.scopedTokenMissing
         }
         guard req.authorizationContext?.has(.editCompany) == true else {
-            throw Abort(.forbidden, reason: "El usuario no tiene permiso para editar la compañía")
+            throw APIError.auth(.permissionDenied, message: "El usuario no tiene permiso para editar la compañía")
         }
         let companyDTO = try req.content.decode(CompanyServerDTO.self).clean()
         try companyDTO.validate()
@@ -44,10 +44,10 @@ struct CompanyController: RouteCollection {
 extension CompanyServerDTO {
     func validate() throws {
         guard self.companyName != "" else {
-            throw Abort(.badRequest, reason: "El nombre de la compañia no puede estar vacio")
+            throw APIError.business(.companyNameRequired, message: "El nombre de la compañia no puede estar vacio")
         }
         guard self.ruc != "" else {
-            throw Abort(.badRequest, reason: "El RUC de la compañia no puede estar vacio")
+            throw APIError.business(.companyRucRequired, message: "El RUC de la compañia no puede estar vacio")
         }
     }
 }

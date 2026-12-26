@@ -21,7 +21,7 @@ struct AuthSubsidiaryController: RouteCollection {
     @Sendable
     func getUserSubsidiaries(_ req: Request) async throws -> [SubsidiaryResponseDTO] {
         guard let companyCic = try? req.query.get(String.self, at: "companyCic") else {
-            throw Abort(.badRequest, reason: "Must specify a subsidiary id")
+            throw APIError.business(.invalidRequest, message: "Must specify a subsidiary id")
         }
         let payload = try await req.jwt.selfflorshop.verifyBaseToken()
         let subsidiaries: [SubsidiaryResponseDTO] = try await companyManipulation.getEmployeeSubsidiariesWithInvitations(
@@ -36,13 +36,13 @@ struct AuthSubsidiaryController: RouteCollection {
     @Sendable
     func selectBillingSubsidiary(req: Request) async throws -> ScopedTokenWithRefreshResponse {
         guard let companyCic = try? req.query.get(String.self, at: "companyCic") else {
-            throw Abort(.badRequest, reason: "Must specify a companyCic")
+            throw APIError.business(.invalidRequest, message: "Must specify a companyCic")
         }
         
         _ = try await req.jwt.selfflorshop.verify()
         
         guard let baseTokenString = req.headers.first(name: HTTPHeader.baseToken.rawValue) else {
-            throw Abort(.unauthorized, reason: "Missing user token")
+            throw ServerAuthErrorCode.baseTokenMissing
         }
         let baseToken = try await req.jwt.selfflorshop.verifyBaseToken(baseTokenString)
         let employeeCic = baseToken.sub.value
@@ -94,14 +94,14 @@ struct AuthSubsidiaryController: RouteCollection {
             )
         }
         
-        throw Abort(.forbidden, reason: "El usuario no tiene permiso para administrar la facturación de esta compañía")
+        throw APIError.auth(.permissionDenied, message: "El usuario no tiene permiso para administrar la facturación de esta compañía")
     }
     
     //Get: subsidiary/selection?cic=89fsa78978as78ga789
     @Sendable
     func selectSubsidiary(req: Request) async throws -> ScopedTokenWithRefreshResponse {
         guard let subsidiaryCic = try? req.query.get(String.self, at: "cic") else {
-            throw Abort(.badRequest, reason: "Must specify a subsidiary id")
+            throw APIError.business(.invalidRequest, message: "Must specify a subsidiary id")
         }
         // Obtener el usuario autenticado del JWT
         let payload = try await req.jwt.selfflorshop.verifyBaseToken()
@@ -120,13 +120,13 @@ struct AuthSubsidiaryController: RouteCollection {
                 subsidiaryCic: subsidiaryCic,
                 on: req.db
             ) else {
-                throw Abort(.badRequest, reason: "user not found in this subsidiary")
+                throw APIError.business(.employeeSubsidiaryNotFound, message: "user not found in this subsidiary")
             }
             guard let invitedEmployeeId = invitation.invitedEmployee?.id else {
-                throw Abort(.internalServerError, reason: "invited employee not found")
+                throw InternalServerError("invited employee not found")
             }
             guard let subsidiaryId = invitation.subsidiary.id else {
-                throw Abort(.internalServerError, reason: "subsidiary id not found")
+                throw InternalServerError("subsidiary id not found")
             }
             let newEmployeeSubsidiary = EmployeeSubsidiary(
                 employeeId: invitedEmployeeId,
@@ -162,21 +162,21 @@ struct AuthSubsidiaryController: RouteCollection {
             if let subsidiaryCic = registerDTO.subsidiary.subsidiaryCic {//Enviar el subsidiaryCic tiene la intencion de actualizar
                 //Update
                 guard let subsidiary = try await Subsidiary.findSubsidiary(subsidiaryCic: subsidiaryCic, on: req.db) else {
-                    throw Abort(.badRequest, reason: "Subsidiary no encontrado para actualizar")
+                    throw APIError.business(.subsidiaryNotFound, message: "Subsidiary no encontrado para actualizar")
                 }
                 guard try await !Subsidiary.subsidiaryNameExist(name: registerDTO.subsidiary.name, on: req.db) else {
-                    throw Abort(.badRequest, reason: "Subsidiary name already exist")
+                    throw APIError.business(.subsidiaryNameAlreadyExists, message: "Subsidiary name already exist")
                 }
                 subsidiary.name = registerDTO.subsidiary.name
                 try await subsidiary.save(on: req.db)
             } else {//Create
                 try await self.validateActiveSubsidiaryLimit(companyCic: scopedToken.companyCic, on: transaction)
                 guard let employee: Employee = try await Employee.findEmployee(employeeCic: employeeCic, on: transaction) else {
-                    throw Abort(.internalServerError, reason: "Failed to find employee")
+                    throw InternalServerError("Failed to find employee")
                 }
                 guard let company = try await Company.findCompany(companyCic: scopedToken.companyCic, on: transaction),
                       let companyId = company.id else {
-                    throw Abort(.internalServerError, reason: "Failed to find company")
+                    throw InternalServerError("Failed to find company")
                 }
                 let newSubsidiary = try await companyManipulation.saveSubsidiary(
                     name: registerDTO.subsidiary.name,
@@ -200,7 +200,7 @@ struct AuthSubsidiaryController: RouteCollection {
     private func validateActiveSubsidiaryLimit(companyCic: String, on db: any Database) async throws {
         guard let company = try await Company.findCompany(companyCic: companyCic, on: db),
               let companyId = company.id else {
-            throw Abort(.badRequest, reason: "La compañía no existe")
+            throw APIError.business(.companyNotFound, message: "La compañía no existe")
         }
 
         let maxSubsidiaries: Int
@@ -208,7 +208,7 @@ struct AuthSubsidiaryController: RouteCollection {
            let limit = (try await currentSuscription.$plan.get(on: db)).features.first(where: { $0.key == .maxSubsidiaries })?.valueInt {
             maxSubsidiaries = limit
         } else {
-            throw Abort(.forbidden, reason: "No se encontró el límite de subsidiarias del plan")
+            throw InternalServerError("No se encontró el límite de subsidiarias del plan")
         }
 
         let activeSubsidiaries = try await Subsidiary.query(on: db)
@@ -217,7 +217,7 @@ struct AuthSubsidiaryController: RouteCollection {
             .count()
 
         guard activeSubsidiaries < maxSubsidiaries else {
-            throw Abort(.forbidden, reason: "Se alcanzó el límite de subsidiarias activas del plan")
+            throw APIError.business(.subsidiaryLimitReached, message: "Se alcanzó el límite de subsidiarias activas del plan")
         }
     }
 }

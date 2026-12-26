@@ -27,10 +27,10 @@ struct PlanController: RouteCollection {
     func getPlanByCic(_ req: Request) async throws -> PlanDTO {//Para Auth en Valkey Event
         let _ = try await req.jwt.selfflorshop.verify()
         guard let planCic = try? req.query.get(String.self, at: "planCic") else {
-            throw Abort(.badRequest, reason: "Must specify a planCic id")
+            throw APIError.business(.invalidRequest, message: "Must specify a planCic id")
         }
         guard let plan = try await Plan.getPlan(planCic: planCic, on: req.db) else {
-            throw Abort(.notFound, reason: "plan not found")
+            throw APIError.business(.planNotFound, message: "plan not found")
         }
         try await plan.$features.load(on: req.db)
         return plan.toDTO()
@@ -40,10 +40,10 @@ struct PlanController: RouteCollection {
     func getPlanWebByCic(_ req: Request) async throws -> PlanWebClientDTO {//Para Web
         let _ = try await req.jwt.selfflorshop.verify()
         guard let planCic = try? req.query.get(String.self, at: "planCic") else {
-            throw Abort(.badRequest, reason: "Must specify a planCic id")
+            throw APIError.business(.invalidRequest, message: "Must specify a planCic id")
         }
         guard let plan = try await Plan.getPlan(planCic: planCic, on: req.db) else {
-            throw Abort(.notFound, reason: "plan not found")
+            throw APIError.business(.planNotFound, message: "plan not found")
         }
         try await plan.$features.load(on: req.db)
         return plan.toModel()
@@ -70,7 +70,7 @@ struct PlanController: RouteCollection {
     func getAllAvailablePlans(_ req: Request) async throws -> [PlanWebClientDTO] {
         //INPUT
         guard let companyCic = try? req.query.get(String.self, at: "companyCic") else {
-            throw Abort(.badRequest, reason: "Must specify a companyCic")
+            throw APIError.business(.invalidRequest, message: "Must specify a companyCic")
         }
         //JWT
         let _ = try await req.jwt.selfflorshop.verify()
@@ -173,7 +173,7 @@ struct PlanController: RouteCollection {
         let planDTO = try req.content.decode(CreatePlanRequest.self)
         let planCic: String = try await req.db.transaction { tx -> String in
             guard try await !Plan.nameExist(name: planDTO.name, on: tx) else {
-                throw Abort(.conflict, reason: "Plan name already exists")
+                throw APIError.business(.planNameAlreadyExists, message: "Plan name already exists")
             }
             let plan = Plan(
                 planCic: UUID().uuidString,
@@ -198,10 +198,10 @@ struct PlanController: RouteCollection {
         
         try await req.db.transaction { tx in
             guard let plan = try await Plan.getPlan(planCic: dto.planCic, on: tx) else {
-                throw Abort(.notFound, reason: "Plan not found")
+                throw APIError.business(.planNotFound, message: "Plan not found")
             }
             guard let planId = plan.id else {
-                throw Abort(.internalServerError)
+                throw InternalServerError("Plan id not generated")
             }
             let features: [PlanFeature] = try await PlanFeature.getPlanFeatures(planCic: dto.planCic, on: tx)
             let featuresMap = Dictionary(uniqueKeysWithValues: features.map { ($0.key, $0) })
@@ -214,7 +214,7 @@ struct PlanController: RouteCollection {
                 ].filter { $0 }.count
                 
                 guard valuesCount == 1 else {
-                    throw Abort(.badRequest, reason: "Feature must have exactly one value")
+                    throw APIError.business(.planFeatureInvalid, message: "Feature must have exactly one value")
                 }
                 if let existing = featuresMap[item.key] {
                     existing.label = item.label
@@ -246,12 +246,12 @@ struct PlanController: RouteCollection {
     @Sendable
     func getCompanyWithPlan(_ req: Request) async throws -> CompanyResponseDTO {
         guard let companyCic = try? req.query.get(String.self, at: "companyCic") else {
-            throw Abort(.badRequest, reason: "Must specify a companyCic id")
+            throw APIError.business(.invalidRequest, message: "Must specify a companyCic id")
         }
         let baseTokenPayload = try await req.jwt.selfflorshop.verifyBaseToken()
         //TODO: Usar internal token + userCic
         guard let companyEntity = try await Company.getCompany(companyCic: companyCic, employeeCic: baseTokenPayload.sub.value, on: req.db) else {
-            throw Abort(.notFound, reason: "Company not found")
+            throw APIError.business(.companyNotFound, message: "Company not found")
         }
         let haveBillingPermission = try await Company.employeeHasBilling(companyCic: companyCic, employeeCic: baseTokenPayload.sub.value, on: req.db)
         let suscription: SuscriptionClientDTO?
