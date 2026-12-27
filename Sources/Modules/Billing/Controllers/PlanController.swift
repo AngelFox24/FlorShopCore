@@ -268,6 +268,7 @@ struct PlanController: RouteCollection {
         let newCompany = CompanyResponseDTO(
             company_cic: companyEntity.companyCic,
             name: companyEntity.name,
+            imageUrl: companyEntity.imageUrl,
             is_company_owner: companyEntity.owner.employeeCic == baseTokenPayload.sub.value,
             suscription: suscription
         )

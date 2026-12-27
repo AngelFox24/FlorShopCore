@@ -458,15 +458,16 @@ Notas de cierre de la etapa:
 
 ## Etapa 5 — `FlorShopWeb`
 
-Implementada con una capa de error propia en `Sources/Errors/` (`WebError`, `WebClientErrorCode`, `WebErrorMapper`, `WebErrorCatalog`, `WebErrorHandler`, `WebSessionManager`) y middlewares propios (`RequestIDResponseMiddleware`, `WebErrorMiddleware`).
+Implementada con una capa de error propia en `Sources/Errors/` siguiendo el modelo de iOS: `WebError` (origen, categoría, código, `WebErrorDescriptor`, `WebErrorAction`, detalle técnico, `requestId`, status y envelope crudo), protocolo `WebErrorCode` con enums `AuthErrorCode`, `BusinessErrorCode`, `NetworkErrorCode` y `SystemErrorCode` (descriptor, acción y status por código), `WebErrorCatalog` (descriptores locales de `ServerAuthErrorCode`/`ServerBusinessErrorCode`), `WebErrorMapper`, `WebErrorHandler`, `WebSessionManager` y middlewares propios (`RequestIDResponseMiddleware`, `WebErrorMiddleware`).
 
-- Importa `florshop-dtos` y `florshop-networking`. `WebErrorMapper` traduce cualquier error capturado a `WebError` (origen, categoría, código, descriptor local, mensaje local, `requestId` y status):
+- Importa `florshop-dtos` y `florshop-networking`. Los errores propios se lanzan directamente con las factories `WebError.clientAuth/clientBusiness/clientNetwork/clientSystem(_:userMessage:technicalMessage:requestId:status:underlyingCode:)` (o `serverAuth/serverBusiness/unknownServer` desde el mapper); `WebErrorMapper` solo traduce errores externos (`WebError`, `ServerAuthErrorCode`, `HTTPError`, `URLError`, `NetworkError`, `DecodingError`, `AbortError`) y fallback, sin tipos de error intermedios por feature:
   - `HTTPError` → decodificar `APIErrorResponse` desde `rawBody` → `asServerError()` → descriptor local de `ServerAuthErrorCode`/`ServerBusinessErrorCode` con su mensaje local; el `message` técnico y el `requestId` del backend se conservan solo para logs/soporte.
   - `HTTPError` sin envelope decodificable (fallback 500, 404/405 de routing, HTML de proxy) → error genérico de cliente `C-SE-999` con el status original; nunca se muestra el body crudo.
   - `ServerError.unknown(APIErrorResponse)` o `999` → descriptor genérico de cliente `C-SE-999`, guardando `type`, `code`, `message` y `requestId` crudos en logs.
   - `URLError` (timeout → `C-NE-002`, resto → `C-NE-001`) y `NetworkError` (`badURL` `C-NE-003`, `invalidResponse` `C-NE-004`, `decodingFailed` `C-SE-001`, `encodingFailed` `C-SE-002`) → errores de cliente `C-NE`/`C-SE`.
-  - `DecodingError` y `Abort` 400/415 de Vapor → `C-BE-001`; routing 404/405 → `C-SE-999` con el status original.
-  - Errores propios del web → origen `C`: cookie/sesión ausente `C-AE-001`, autorización de compañía `C-AE-002`, permiso local de facturación `C-AE-003`, validación local `C-BE-001`, error interno `C-SE-003`.
+  - `DecodingError` y `Abort` 400/415 de Vapor → `C-BE-001`; `Abort` 413 → `C-BE-003`; `ServerAuthErrorCode` directo → error de servidor `S-AE`; routing 404/405 → `C-SE-999` con el status original.
+  - Imagen: `SquareImageProcessor` lanza directamente `WebError.clientBusiness(.imageInvalid)` o `WebError.clientSystem(.imageProcessingFailed)` según el fallo; `FlorShopImagesProvider` traduce los `HTTPError` del servicio exento a `WebError.clientSystem(.imageUploadFailed)`; el resto de errores de red (`URLError`/`NetworkError`) los clasifica el mapper como `C-NE`/`C-SE`.
+  - Errores propios del web → origen `C`: cookie/sesión ausente `C-AE-001` (acción `.logout`), autorización de compañía `C-AE-002`, permiso local de facturación `C-AE-003`, validación local `C-BE-001`, error interno `C-SE-003`.
 
 Códigos de cliente definidos para el web (numeración propia, no congelada como contrato servidor):
 
@@ -476,6 +477,8 @@ Códigos de cliente definidos para el web (numeración propia, no congelada como
 | `C-AE-002` | `authorizationMismatch` | Scoped token de otra compañía |
 | `C-AE-003` | `permissionDenied` | Permiso local de facturación denegado |
 | `C-BE-001` | `invalidRequest` | Validación local, decode o `Abort` 400/415 |
+| `C-BE-002` | `imageInvalid` | Imagen inválida o formato no soportado |
+| `C-BE-003` | `imageTooLarge` | Imagen supera el tamaño máximo (`Abort` 413) |
 | `C-NE-001` | `connectionFailed` | `URLError` de conexión |
 | `C-NE-002` | `timeout` | `URLError.timedOut` |
 | `C-NE-003` | `badURL` | `NetworkError.badURL` |
@@ -483,11 +486,13 @@ Códigos de cliente definidos para el web (numeración propia, no congelada como
 | `C-SE-001` | `decodingFailed` | `NetworkError.decodingFailed` |
 | `C-SE-002` | `encodingFailed` | `NetworkError.encodingFailed` |
 | `C-SE-003` | `internalError` | Error inesperado/local del web |
+| `C-SE-004` | `imageProcessingFailed` | Error al recortar/escalar/codificar la imagen |
+| `C-SE-005` | `imageUploadFailed` | Error HTTP del servicio de imágenes (exento del modelo) |
 | `C-SE-999` | `unknown` | Envelope desconocido/`999`, fallback HTTP o routing |
 
 - Reemplazados todos los catch genéricos `ErrorContextHandler.handle` de los controllers (`PaymentController`, `CompanyController`, `CompleteExtraInfoController`, `PlansController`, `AuthCompleteController`, `RegisterCompanyController`, `RegisterComplaintsController`, `TestController`, `LandingController`, etc.) por `WebErrorHandler.handle(error, on: req)`; `ErrorContextHandler` se eliminó.
 - Las plantillas Leaf (`Resources/Views/error/`) muestran el descriptor local, un mensaje local y el `requestId` de soporte; nunca el `reason` ni el `message` técnico del backend. La vista es una tarjeta centrada con estilo propio.
-- Logs: `message` técnico + `requestId` del web + `requestId` de soporte/backend + primitivos crudos (`rawType`, `rawCode`, `rawMessage`, `rawRequestId`).
+- Logs: `fullCode` + `message` técnico + `requestId` del web + `requestId` de soporte/backend + primitivos crudos (`rawType`, `rawCode`, `rawMessage`, `rawRequestId`). `WebError.userMessage` antepone `[fullCode]` al mensaje local según `descriptor.showsCode`.
 - Acciones por código:
   - Scoped token expirado (`S-AE-005`) → intentar refresh con `POST /auth/refresh` usando el refresh token de la sesión; si funciona se actualiza la sesión y se redirige a la URL actual (GET). Si no hay refresh token o el refresh falla con error de sesión (`S-AE-010`/`011`/`012`), se limpia sesión/cookie y se redirige a login. Si el refresh falla por red, se muestra el error `C-NE` sin cerrar sesión.
   - Base token inválido/expirado/ausente (`S-AE-001`/`002`/`003`) y refresh inválido/expirado/revocado (`S-AE-010`/`011`/`012`) → limpiar sesión/cookie y redirigir a login.

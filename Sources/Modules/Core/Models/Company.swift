@@ -139,6 +139,7 @@ extension Company {
         return CompanyResponseDTO(
             company_cic: self.companyCic,
             name: self.name,
+            imageUrl: self.imageUrl,
             is_company_owner: self.owner.employeeCic == employeeCic,
             suscription: subscription?.toClientDTO()
         )

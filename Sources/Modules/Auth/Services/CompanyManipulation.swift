@@ -12,6 +12,7 @@ struct CompanyManipulation {
             return CompanyResponseDTO(
                 company_cic: $0.companyCic,
                 name: $0.name,
+                imageUrl: $0.imageUrl,
                 is_company_owner: $0.owner.employeeCic == employeeCic,
                 suscription: nil
             )
@@ -101,6 +102,7 @@ struct CompanyManipulation {
             CompanyResponseDTO(
                 company_cic: $0.companyCic,
                 name: $0.name,
+                imageUrl: $0.imageUrl,
                 is_company_owner: $0.owner.employeeCic == employeeCic,
                 suscription: nil
             )
@@ -134,6 +136,7 @@ struct CompanyManipulation {
             CompanyResponseDTO(
                 company_cic: $0.companyCic,
                 name: $0.name,
+                imageUrl: $0.imageUrl,
                 is_company_owner: $0.owner.employeeCic == employeeCic,
                 suscription: nil
             )

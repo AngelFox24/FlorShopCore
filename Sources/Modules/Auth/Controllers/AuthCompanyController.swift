@@ -49,6 +49,7 @@ struct AuthCompanyController: RouteCollection {
             let newCompany = CompanyResponseDTO(
                 company_cic: company.company_cic,
                 name: company.name,
+                imageUrl: company.imageUrl,
                 is_company_owner: company.is_company_owner,
                 suscription: suscriptionInfo
             )

@@ -14,6 +14,7 @@ struct CompanyController: RouteCollection {
     func test(req: Request) async throws -> Response {
         return Response(status: .ok, body: "Ok")
     }
+    //MARK: POST: /companies
     @Sendable
     func save(req: Request) async throws -> DefaultResponse {
         guard let payload = req.scopedTokenPayload else {
@@ -32,6 +33,7 @@ struct CompanyController: RouteCollection {
             //TODO: Segregate this in a function
             company.name = companyDTO.companyName
             company.ruc = companyDTO.ruc
+            company.imageUrl = companyDTO.imageUrl
             try await company.update(on: req.db)
             responseText = "Updated"
         } else {
