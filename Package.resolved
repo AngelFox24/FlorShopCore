@@ -1,5 +1,5 @@
 {
-  "originHash" : "ff7cbe6317df8ad5d6793e6a15c89de74250680a826841a69563edd7d4e312cd",
+  "originHash" : "5443b4f6d0efabd4c3bd3d03c2d6078585f8fc435ceb5852e7bf840d9cdc4f55",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -53,15 +53,6 @@
       "state" : {
         "revision" : "97b722a2bc5412895e939ef2486ff5cf86e380f4",
         "version" : "0.0.7"
-      }
-    },
-    {
-      "identity" : "florshop-valkey",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/AngelFox24/florshop-valkey.git",
-      "state" : {
-        "revision" : "8aacd39be7e10cab61b0c4cde5f676b9b780cf5a",
-        "version" : "0.0.8"
       }
     },
     {

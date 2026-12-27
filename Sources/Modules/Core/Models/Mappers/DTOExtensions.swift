@@ -10,7 +10,8 @@ extension CompanyServerDTO {
     func clean() -> CompanyServerDTO {
         return CompanyServerDTO(
             companyName: self.companyName.cleaned,
-            ruc: self.ruc.cleaned
+            ruc: self.ruc.cleaned,
+            imageUrl: self.imageUrl
         )
     }
 }

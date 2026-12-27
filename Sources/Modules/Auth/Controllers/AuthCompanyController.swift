@@ -72,7 +72,7 @@ struct AuthCompanyController: RouteCollection {
         }
         return try await company.toDTO(employeeCic: baseToken.sub.value, on: req.db)
     }
-    //MARK: POST: company
+    //MARK: POST: /company
     @Sendable
     func updateCompany(_ req: Request) async throws -> DefaultResponse {
         let _ = try await req.jwt.selfflorshop.verify()
@@ -88,7 +88,7 @@ struct AuthCompanyController: RouteCollection {
         try await company.save(on: req.db)
         return DefaultResponse()
     }
-    //MARK: POST: company/register
+    //MARK: POST: /company/register
     @Sendable
     func registerCompany(_ req: Request) async throws -> ScopedTokenWithRefreshResponse {
         let payload = try await req.jwt.selfflorshop.verifyBaseToken()
@@ -106,6 +106,7 @@ struct AuthCompanyController: RouteCollection {
                 companyName: registerDTO.company.companyName,
                 ownerId: userId,
                 ruc: registerDTO.company.ruc,
+                imageUrl: registerDTO.company.imageUrl,
                 on: transaction
             )
             guard let companyId = newCompany.id else {

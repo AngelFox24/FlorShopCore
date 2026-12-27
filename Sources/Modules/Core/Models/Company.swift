@@ -9,6 +9,7 @@ final class Company: Model, @unchecked Sendable {
     @Field(key: "company_cic") var companyCic: String
     @Field(key: "company_name") var name: String
     @Field(key: "ruc") var ruc: String
+    @Field(key: "image_url") var imageUrl: String?
     @Timestamp(key: "created_at", on: .create) var createdAt: Date?
     @Timestamp(key: "updated_at", on: .update) var updatedAt: Date?
 
@@ -18,12 +19,14 @@ final class Company: Model, @unchecked Sendable {
         ownerEmployeeId: UUID,
         companyCic: String,
         name: String,
-        ruc: String
+        ruc: String,
+        imageUrl: String?
     ) {
         self.$owner.id = ownerEmployeeId
         self.companyCic = companyCic
         self.name = name
         self.ruc = ruc
+        self.imageUrl = imageUrl
     }
 }
 

@@ -17,14 +17,15 @@ struct CompanyManipulation {
             )
         }
     }
-    func saveCompany(companyName: String, ownerId: UUID, ruc: String, on db: any Database) async throws -> Company {
+    func saveCompany(companyName: String, ownerId: UUID, ruc: String, imageUrl: String?, on db: any Database) async throws -> Company {
         try await Company.validateCompanyNotExist(name: companyName, on: db)
 
         let newCompany = Company(
             ownerEmployeeId: ownerId,
             companyCic: UUID().uuidString,
             name: companyName,
-            ruc: ruc
+            ruc: ruc,
+            imageUrl: imageUrl
         )
         try await newCompany.save(on: db)
         return newCompany
