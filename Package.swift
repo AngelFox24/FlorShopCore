@@ -22,11 +22,11 @@ let package = Package(
         // 🔵 Valkey Vapor
         .package(url: "https://github.com/vapor-community/valkey.git", from: "1.2.0"),
         // 🔵 Extension para validar FlorShopAuth
-        .package(url: "https://github.com/AngelFox24/florshop-auth-client.git", exact: "0.0.8"),
+        .package(url: "https://github.com/AngelFox24/florshop-auth-client.git", exact: "0.0.9"),
         // 🔵 Extension para Networking
-        .package(url: "https://github.com/AngelFox24/florshop-networking.git", exact: "0.0.7"),
+        .package(url: "https://github.com/AngelFox24/florshop-networking.git", exact: "0.0.8"),
         // 🔵 Shared DTOs
-        .package(url: "https://github.com/AngelFox24/florshop-dtos.git", exact: "1.0.30")
+        .package(url: "https://github.com/AngelFox24/florshop-dtos.git", exact: "1.0.35")
     ],
     targets: [
         .executableTarget(
