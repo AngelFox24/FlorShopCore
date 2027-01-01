@@ -1,5 +1,5 @@
 {
-  "originHash" : "5443b4f6d0efabd4c3bd3d03c2d6078585f8fc435ceb5852e7bf840d9cdc4f55",
+  "originHash" : "81b608f051b26bd37e3a869472874c2721d198bf9b5b6ed66eecb3423f7541bb",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AngelFox24/florshop-auth-client.git",
       "state" : {
-        "revision" : "a36bacf2376d7361de106da79e3443b8b7f7808a",
-        "version" : "0.0.8"
+        "revision" : "5440fe77869eed85dd8568e2083332f327443f98",
+        "version" : "0.0.10"
       }
     },
     {
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AngelFox24/florshop-dtos",
       "state" : {
-        "revision" : "25bf57051659fc149033412a1c2ea6af647fd29a",
-        "version" : "1.0.30"
+        "revision" : "c55dbcf7cebed0be3429eae925d73f1cce407f90",
+        "version" : "1.0.35"
       }
     },
     {
@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AngelFox24/florshop-networking.git",
       "state" : {
-        "revision" : "97b722a2bc5412895e939ef2486ff5cf86e380f4",
-        "version" : "0.0.7"
+        "revision" : "c599b6a7b44b72bec3532a313fbd30f8535ee929",
+        "version" : "0.0.8"
       }
     },
     {
